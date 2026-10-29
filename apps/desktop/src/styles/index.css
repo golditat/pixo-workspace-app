@@ -1,0 +1,6 @@
+/* Порядок важен: токены → шрифты → база. */
+@import './tokens/tokens.css';
+@import './tokens/typography.css';
+@import './tokens/workspace.css';
+@import './fonts.css';
+@import './base.css';
