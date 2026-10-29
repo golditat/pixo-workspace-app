@@ -1,0 +1,12 @@
+packages:
+    - apps/*
+    - packages/*
+
+# pnpm 10 не запускает install-скрипты зависимостей без разрешения.
+onlyBuiltDependencies:
+    - esbuild
+
+# stylelint-config-recommended-vue берёт «>=» версии и тянет конфиги под stylelint 17. Мы на 16.
+overrides:
+    stylelint-config-recommended-vue>stylelint-config-html: ^1.1.0
+    stylelint-config-recommended-vue>stylelint-config-recommended: ^14.0.1

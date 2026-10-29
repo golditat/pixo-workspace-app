@@ -1,0 +1,12 @@
+/*
+ * Временные токены для пустого приложения P-01.
+ * Полный набор токенов PixoPro и шрифт Manrope приходят в P-02.
+ */
+:root {
+    --px-font-family: 'Manrope', system-ui, sans-serif;
+    --px-font-size-xl: 24px;
+    --px-space-2: 8px;
+    --px-color-bg: #fff;
+    --px-color-text: #1a1a1a;
+    --px-color-text-muted: #6b6b6b;
+}

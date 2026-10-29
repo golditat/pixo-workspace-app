@@ -1,0 +1,13 @@
+{
+    "name": "@pixo/core",
+    "description": "Парсеры, схемы, ссылки, приоритет и права — общее ядро без Vue и Tauri",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit -p tsconfig.json"
+    }
+}
