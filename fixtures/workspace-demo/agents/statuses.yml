@@ -1,0 +1,21 @@
+name: Агент статусов
+enabled: true
+instructions: agents/statuses.md
+model: claude-sonnet-5-5
+triggers:
+  - on: branch.created
+  - on: pr.opened
+  - on: pr.merged
+access:
+  read: ["tasks/**"]
+  write: ["tasks/**", "comments/**"]
+tools: [read_task, list_tasks, update_task, comment, git_events]
+policy:
+  task.update.status: auto
+  comment.create: auto
+  "*": deny
+limits:
+  monthly_rub: 1000
+  max_changes_per_run: 10
+  max_runs_per_day: 200
+notify: [ivan-petrov]

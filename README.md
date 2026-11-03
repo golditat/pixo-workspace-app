@@ -30,4 +30,13 @@ pnpm lint           # ESLint + stylelint
 pnpm typecheck
 pnpm test           # Vitest; pnpm test:coverage — с покрытием
 pnpm build          # сборка приложения
+pnpm schema:export  # обновить JSON Schema в packages/core/schema
+pnpm fixtures:large # 10 000 файлов в fixtures/.generated (--files, --seed, --out)
 ```
+
+## Тестовые данные
+
+- `fixtures/workspace-demo` — демо-репозиторий данных по макетам: задачи, спринты, документы, агенты.
+  Тесты проверяют, что каждый файл проходит схему, записывается обратно байт-в-байт и что ссылки между
+  файлами целы. Git-репозиторий из него собирает `createDemoRepo()` из `@pixo/fixtures`.
+- `fixtures/generate-large.ts` — детерминированный генератор большого пространства для замеров.

@@ -1,0 +1,21 @@
+name: Агент декомпозиции
+enabled: true
+instructions: agents/decomposition.md
+model: claude-sonnet-5-5
+triggers:
+  - manual: true
+access:
+  read: ["tasks/**", "docs/**"]
+  write: ["tasks/**"]
+tools: [search, read_doc, read_task, list_tasks, create_task, update_task]
+policy:
+  task.create: review
+  task.update.parent: review
+  task.update.estimate: review
+  task.update.blocked_by: review
+  "*": deny
+limits:
+  monthly_rub: 2000
+  max_changes_per_run: 15
+  max_runs_per_day: 10
+notify: [ivan-petrov]

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Калькулятор выплаты</title>
+<script type="application/json" id="artifact-meta">
+{
+  "title": "Калькулятор выплаты",
+  "kind": "calculator",
+  "prompt": [
+    "Калькулятор выплаты исполнителю: сумма сделки минус комиссия 13 %",
+    "Добавь переключатель «с подпиской / без подписки»"
+  ],
+  "created_by": "ivan-petrov"
+}
+</script>
+<style>
+  body { margin: 0; padding: 24px; font-family: Manrope, system-ui, sans-serif; color: #1c2230; }
+  label { display: block; font-weight: 700; margin-bottom: 8px; }
+  input { width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border: 1px solid #c5cad6; border-radius: 12px; font: inherit; }
+  .rates { display: flex; gap: 8px; margin: 16px 0; }
+  .rates button { height: 40px; padding: 0 16px; border: 0; border-radius: 12px; background: #f2f4f8; font: inherit; font-weight: 700; cursor: pointer; }
+  .rates button[aria-pressed="true"] { background: #ffffff; box-shadow: 0 1px 3px rgba(20, 30, 80, 0.14); }
+  .total { font-size: 28px; font-weight: 800; }
+</style>
+</head>
+<body>
+<label for="amount">Сумма сделки, ₽</label>
+<input id="amount" inputmode="numeric" value="142000">
+<div class="rates" role="group" aria-label="Подписка исполнителя">
+  <button type="button" data-rate="0.13" aria-pressed="true">С подпиской · 13 %</button>
+  <button type="button" data-rate="0.15" aria-pressed="false">Без подписки · 15 %</button>
+</div>
+<p>Комиссия: <span id="fee"></span></p>
+<p>Исполнитель получит: <span class="total" id="payout"></span></p>
+<script>
+  const amount = document.getElementById('amount');
+  const buttons = document.querySelectorAll('[data-rate]');
+  let rate = 0.13;
+  const money = (n) => new Intl.NumberFormat('ru-RU').format(Math.round(n)) + ' ₽';
+  function update() {
+    const sum = Number(amount.value.replace(/\D/g, '')) || 0;
+    const fee = Math.round(sum * rate);
+    document.getElementById('fee').textContent = money(fee);
+    document.getElementById('payout').textContent = money(sum - fee);
+  }
+  buttons.forEach((button) => button.addEventListener('click', () => {
+    rate = Number(button.dataset.rate);
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+    update();
+  }));
+  amount.addEventListener('input', update);
+  update();
+</script>
+</body>
+</html>
