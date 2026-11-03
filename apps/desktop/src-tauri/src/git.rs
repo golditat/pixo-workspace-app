@@ -2,7 +2,7 @@
 //! Токен передаётся только через callback учётных данных и не пишется в `.git/config`.
 
 use std::cell::Cell;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use git2::build::CheckoutBuilder;
 use git2::{
@@ -41,6 +41,21 @@ pub struct Status {
     pub ahead: usize,
     /// Коммитов `origin/main`, которых нет локально.
     pub behind: usize,
+}
+
+/// Изменённый файл рабочей копии (путь через `/` от корня).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangedFile {
+    pub path: String,
+    pub state: ChangeState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeState {
+    Added,
+    Modified,
+    Deleted,
 }
 
 /// Чем закончился rebase на `origin/main`.
@@ -97,6 +112,7 @@ impl Repo {
     /// Клонирует `main` из `url` в `path`. Переводы строк не трогаются, даже если в системном
     /// конфиге git стоит `core.autocrlf=true` (так на Windows): файлы данных сверяются байт-в-байт.
     pub fn clone(url: &str, path: &Path, credentials: Option<&GitCredentials>) -> Result<Self> {
+        let existed = path.exists();
         let mut init = git2::RepositoryInitOptions::new();
         init.initial_head(BRANCH).origin_url(url);
         let repo = Repository::init_opts(path, &init)?;
@@ -108,13 +124,22 @@ impl Repo {
             config.set_str(&format!("branch.{BRANCH}.merge"), LOCAL_REF)?;
         }
         let this = Self { repo };
-        this.fetch(credentials)?;
-        let upstream = this.upstream_oid()?.ok_or(Error::NoUpstream)?;
-        this.repo.reference(LOCAL_REF, upstream, true, "clone")?;
-        this.repo.set_head(LOCAL_REF)?;
-        let mut checkout = CheckoutBuilder::new();
-        checkout.force();
-        this.repo.checkout_head(Some(&mut checkout))?;
+        let result = this.fetch(credentials).and_then(|()| {
+            let upstream = this.upstream_oid()?.ok_or(Error::NoUpstream)?;
+            this.repo.reference(LOCAL_REF, upstream, true, "clone")?;
+            this.repo.set_head(LOCAL_REF)?;
+            let mut checkout = CheckoutBuilder::new();
+            checkout.force();
+            this.repo.checkout_head(Some(&mut checkout))?;
+            Ok(())
+        });
+        if let Err(error) = result {
+            // Не оставлять полупустую папку: следующий клон в то же место должен пройти.
+            if !existed {
+                let _ = std::fs::remove_dir_all(path);
+            }
+            return Err(error);
+        }
         Ok(this)
     }
 
@@ -134,11 +159,13 @@ impl Repo {
         let mut options = FetchOptions::new();
         options.remote_callbacks(callbacks(credentials, &attempts));
         let mut remote = self.repo.find_remote(REMOTE)?;
-        remote.fetch(
-            &[format!("+{LOCAL_REF}:{UPSTREAM_REF}")],
-            Some(&mut options),
-            None,
-        )?;
+        remote
+            .fetch(
+                &[format!("+{LOCAL_REF}:{UPSTREAM_REF}")],
+                Some(&mut options),
+                None,
+            )
+            .map_err(network)?;
         Ok(())
     }
 
@@ -161,12 +188,84 @@ impl Repo {
         })
     }
 
+    /// Изменённые, новые и удалённые файлы — по одному на путь.
+    pub fn changes(&self) -> Result<Vec<ChangedFile>> {
+        let mut options = StatusOptions::new();
+        options
+            .include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .include_ignored(false);
+        let mut files = Vec::new();
+        for entry in self.repo.statuses(Some(&mut options))?.iter() {
+            let Ok(path) = entry.path() else { continue };
+            let status = entry.status();
+            let state = if status.is_wt_deleted() || status.is_index_deleted() {
+                ChangeState::Deleted
+            } else if status.is_wt_new() || status.is_index_new() {
+                ChangeState::Added
+            } else {
+                ChangeState::Modified
+            };
+            files.push(ChangedFile {
+                path: path.to_owned(),
+                state,
+            });
+        }
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
+    /// Файл в последнем коммите; `None` — его там нет.
+    pub fn read_head(&self, path: &str) -> Result<Option<String>> {
+        let relative = checked_path(path)?;
+        let Some(head) = self.head_oid()? else {
+            return Ok(None);
+        };
+        let tree = self.repo.find_commit(head)?.tree()?;
+        let entry = match tree.get_path(&relative) {
+            Ok(entry) => entry,
+            Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let blob = self.repo.find_blob(entry.id())?;
+        Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
+    }
+
+    /// Файл в рабочей копии; `None` — его нет.
+    pub fn read_work(&self, path: &str) -> Result<Option<String>> {
+        let full = self.path().join(checked_path(path)?);
+        match std::fs::read(&full) {
+            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::Other(error.to_string())),
+        }
+    }
+
+    /// Коммит только этих путей (новые, изменённые, удалённые). Остальные правки остаются вне коммита.
+    pub fn commit_paths(&self, paths: &[String], message: &str, author: &Author) -> Result<Option<Oid>> {
+        let mut index = self.repo.index()?;
+        for path in paths {
+            let relative = checked_path(path)?;
+            if self.path().join(&relative).exists() {
+                index.add_path(&relative)?;
+            } else {
+                index.remove_path(&relative)?;
+            }
+        }
+        index.write()?;
+        self.commit_index(index, message, author)
+    }
+
     /// Коммитит все изменения, включая новые и удалённые файлы. `None` — коммитить нечего.
     pub fn commit_all(&self, message: &str, author: &Author) -> Result<Option<Oid>> {
         let mut index = self.repo.index()?;
         index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None)?;
         index.update_all(["*"].iter(), None)?;
         index.write()?;
+        self.commit_index(index, message, author)
+    }
+
+    fn commit_index(&self, mut index: git2::Index, message: &str, author: &Author) -> Result<Option<Oid>> {
         let tree_id = index.write_tree()?;
         let parent = match self.head_oid()? {
             Some(oid) => Some(self.repo.find_commit(oid)?),
@@ -260,7 +359,7 @@ impl Repo {
             Err(error) if error.code() == ErrorCode::NotFastForward => Ok(PushOutcome::Rejected {
                 reason: "non-fast-forward".into(),
             }),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(network(error)),
             Ok(()) => match rejected.into_inner() {
                 Some(reason) => Ok(PushOutcome::Rejected { reason }),
                 None => {
@@ -307,6 +406,24 @@ impl Repo {
         self.repo.set_head(LOCAL_REF)?;
         Ok(())
     }
+}
+
+/// Ошибка сетевой операции: «не удалось подключиться» libgit2 относит к классу ОС —
+/// в clone, fetch и push это тоже «нет сети».
+fn network(error: git2::Error) -> Error {
+    if error.class() == git2::ErrorClass::Os {
+        return Error::Offline(error.message().to_owned());
+    }
+    error.into()
+}
+
+/// Путь от корня рабочей копии без `..` и абсолютных частей.
+fn checked_path(path: &str) -> Result<PathBuf> {
+    let relative = Path::new(path);
+    if path.is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(Error::BadPath(path.to_owned()));
+    }
+    Ok(relative.to_path_buf())
 }
 
 fn conflict_paths(index: &git2::Index) -> Result<Vec<String>> {

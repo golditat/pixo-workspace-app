@@ -6,6 +6,16 @@
 
 ### Added
 
+- P-07: синхронизация в `@pixo/core` (`src/sync`): сообщения коммитов по операциям
+  (`task(TASK-0142): status todo → in-progress`, `docs: edit payouts/sbp-spec`, `comment(TASK-0142)`,
+  трейлер `Workspace-Client: desktop/<версия>`), один коммит на файл; цикл commit → fetch → rebase →
+  push с тремя попытками при non-fast-forward; `SyncController` — коммит через 60 с бездействия,
+  автосинхронизация раз в 2 минуты, `debounce` для автосохранения 500 мс; текст статуса.
+- P-07: Rust — список изменений, чтение файла из HEAD и рабочей копии, коммит выбранных путей,
+  ошибка «нет сети», ошибки команд как `{ kind, message }`.
+- P-07: шапка — статус «Синхронизировано N минут назад» / «Нет сети — работаем локально», счётчик
+  неотправленных изменений, кнопка занята во время синхронизации; демо-git для веб-сборки и e2e.
+- P-07: проверка цикла на настоящем git — два клиента из `workspace-demo` (`CliGit` в `@pixo/fixtures`).
 - P-06: git-слой на Rust (`src-tauri/src/git.rs`, libgit2 вшит): clone, fetch, commit всех изменений,
   rebase на `origin/main` (fast-forward, перенос коммитов, конфликт — отмена без потери работы), push с
   распознаванием non-fast-forward и отказа защиты ветки.

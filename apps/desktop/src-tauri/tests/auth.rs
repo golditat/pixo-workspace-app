@@ -219,10 +219,10 @@ fn start_errors_and_configuration() {
 }
 
 #[test]
-fn errors_serialize_as_text_without_secrets() {
+fn errors_serialize_as_kind_and_text() {
     let error = Error::NotSignedIn("gitlab.com".into());
     assert_eq!(
         serde_json::to_string(&error).unwrap(),
-        r#""Нет сохранённого входа для gitlab.com""#
+        r#"{"kind":"not-signed-in","message":"Нет сохранённого входа для gitlab.com"}"#
     );
 }

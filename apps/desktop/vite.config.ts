@@ -2,11 +2,14 @@
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
 
+import { version } from './package.json';
+
 // Tauri ждёт dev-сервер на фиксированном порту (devUrl в src-tauri/tauri.conf.json).
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
     plugins: [vue()],
+    define: { __APP_VERSION__: JSON.stringify(version) },
     clearScreen: false,
     server: {
         port: 1420,
@@ -24,5 +27,6 @@ export default defineConfig({
         name: 'desktop',
         environment: 'happy-dom',
         include: ['tests/**/*.test.ts'],
+        setupFiles: ['tests/setup.ts'],
     },
 });

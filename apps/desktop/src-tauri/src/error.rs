@@ -10,6 +10,10 @@ pub enum Error {
     DirtyWorktree,
     #[error("Нет ветки origin/main — сначала fetch")]
     NoUpstream,
+    #[error("Нет сети: {0}")]
+    Offline(String),
+    #[error("Путь вне рабочей копии: {0}")]
+    BadPath(String),
     #[error("Вход не настроен: нет client_id для {0}")]
     NotConfigured(&'static str),
     #[error("Хостинг ответил ошибкой: {0}")]
@@ -28,7 +32,34 @@ pub enum Error {
 
 impl From<git2::Error> for Error {
     fn from(error: git2::Error) -> Self {
-        Error::Git(error.message().to_owned())
+        use git2::ErrorClass;
+        match error.class() {
+            // Хостинг недоступен: интерфейс покажет «Нет сети — работаем локально».
+            ErrorClass::Net | ErrorClass::Http | ErrorClass::Ssl | ErrorClass::Ssh => {
+                Error::Offline(error.message().to_owned())
+            }
+            _ => Error::Git(error.message().to_owned()),
+        }
+    }
+}
+
+impl Error {
+    /// Машиночитаемый вид ошибки для интерфейса.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Error::Git(_) => "git",
+            Error::DirtyWorktree => "dirty-worktree",
+            Error::NoUpstream => "no-upstream",
+            Error::Offline(_) => "offline",
+            Error::BadPath(_) => "bad-path",
+            Error::NotConfigured(_) => "not-configured",
+            Error::Http(_) => "http",
+            Error::AccessDenied => "access-denied",
+            Error::Expired => "expired",
+            Error::NotSignedIn(_) => "not-signed-in",
+            Error::Keychain(_) => "keychain",
+            Error::Other(_) => "other",
+        }
     }
 }
 
@@ -38,10 +69,14 @@ impl From<ureq::Error> for Error {
     }
 }
 
-/// Для команд Tauri: в интерфейс уходит текст ошибки.
+/// Для команд Tauri: в интерфейс уходит `{ kind, message }`.
 impl Serialize for Error {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_string())
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Error", 2)?;
+        state.serialize_field("kind", self.kind())?;
+        state.serialize_field("message", &self.to_string())?;
+        state.end()
     }
 }
 

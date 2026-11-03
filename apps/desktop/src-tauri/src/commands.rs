@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::auth::{self, DeviceCode, DeviceFlow, GitCredentials, HostKind, Provider};
 use crate::error::{Error, Result};
-use crate::git::{Author, PushOutcome, RebaseOutcome, Repo, Status};
+use crate::git::{Author, ChangedFile, PushOutcome, RebaseOutcome, Repo, Status};
 use crate::keychain::TokenStore;
 
 /// Состояние приложения: хранилище токенов и начатые входы.
@@ -173,4 +173,39 @@ pub async fn repo_rebase(path: PathBuf, author_name: String, author_email: Strin
 pub async fn repo_push(path: PathBuf, host: Host, state: State<'_, AppState>) -> Result<PushOutcome> {
     let credentials = credentials(&host, state.store.as_ref())?;
     blocking(move || Repo::open(&path)?.push(Some(&credentials))).await
+}
+
+#[tauri::command]
+pub async fn repo_changes(path: PathBuf) -> Result<Vec<ChangedFile>> {
+    blocking(move || Repo::open(&path)?.changes()).await
+}
+
+#[tauri::command]
+pub async fn repo_read_head(path: PathBuf, file: String) -> Result<Option<String>> {
+    blocking(move || Repo::open(&path)?.read_head(&file)).await
+}
+
+#[tauri::command]
+pub async fn repo_read_work(path: PathBuf, file: String) -> Result<Option<String>> {
+    blocking(move || Repo::open(&path)?.read_work(&file)).await
+}
+
+#[tauri::command]
+pub async fn repo_commit_paths(
+    path: PathBuf,
+    files: Vec<String>,
+    message: String,
+    author_name: String,
+    author_email: String,
+) -> Result<Option<String>> {
+    let author = Author {
+        name: author_name,
+        email: author_email,
+    };
+    blocking(move || {
+        Ok(Repo::open(&path)?
+            .commit_paths(&files, &message, &author)?
+            .map(|oid| oid.to_string()))
+    })
+    .await
 }

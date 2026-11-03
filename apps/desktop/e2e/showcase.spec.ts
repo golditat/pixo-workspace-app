@@ -103,3 +103,24 @@ test.describe('приложение', () => {
         });
     }
 });
+
+test.describe('синхронизация (демо-git в браузере)', () => {
+    test('две правки ждут отправки → синхронизация → «только что»', async ({ page }) => {
+        await page.goto('/');
+        const header = page.getByRole('banner');
+        await expect(header.getByRole('status')).toHaveText('Ещё не синхронизировано');
+        await expect(header.getByLabel('Изменений к отправке: 2')).toBeVisible();
+
+        await header.getByRole('button', { name: /Синхронизировать/ }).click();
+        await expect(header.getByRole('status')).toHaveText('Синхронизировано только что');
+        await expect(header.getByLabel(/Изменений к отправке/)).toHaveCount(0);
+    });
+
+    test('без сети — «работаем локально», правки остаются', async ({ page }) => {
+        await page.goto('/?sync=offline');
+        const header = page.getByRole('banner');
+        await header.getByRole('button', { name: /Синхронизировать/ }).click();
+        await expect(header.getByRole('status')).toHaveText('Нет сети — работаем локально');
+        await expect(header.getByLabel('Изменений к отправке: 2')).toBeVisible();
+    });
+});
