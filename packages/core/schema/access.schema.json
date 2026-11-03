@@ -1,0 +1,99 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "access.yml",
+    "description": "Файлы: access.yml. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "members": {
+            "type": "object",
+            "propertyNames": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+            },
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "admin",
+                            "lead",
+                            "developer",
+                            "observer"
+                        ]
+                    }
+                },
+                "required": [
+                    "role"
+                ],
+                "additionalProperties": false
+            }
+        },
+        "roles": {
+            "type": "object",
+            "propertyNames": {
+                "type": "string",
+                "enum": [
+                    "admin",
+                    "lead",
+                    "developer",
+                    "observer"
+                ]
+            },
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "tasks": {
+                        "type": "object",
+                        "properties": {
+                            "create": {
+                                "type": "boolean"
+                            },
+                            "fields": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 1
+                                }
+                            },
+                            "assignee": {
+                                "type": "string",
+                                "enum": [
+                                    "any",
+                                    "self",
+                                    "none"
+                                ]
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    "paths": {
+                        "type": "object",
+                        "properties": {
+                            "write": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 1
+                                }
+                            },
+                            "deny": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string",
+                                    "minLength": 1
+                                }
+                            }
+                        },
+                        "additionalProperties": false
+                    }
+                },
+                "additionalProperties": false
+            }
+        }
+    },
+    "required": [
+        "members"
+    ],
+    "additionalProperties": false
+}

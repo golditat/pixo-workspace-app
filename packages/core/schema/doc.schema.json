@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Frontmatter документа",
+    "description": "Файлы: docs/**/*.md. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "title": {
+            "type": "string",
+            "minLength": 1
+        },
+        "type": {
+            "type": "string",
+            "enum": [
+                "spec",
+                "adr",
+                "runbook",
+                "note",
+                "postmortem"
+            ]
+        },
+        "owner": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+        },
+        "status": {
+            "type": "string",
+            "enum": [
+                "draft",
+                "active",
+                "deprecated"
+            ]
+        },
+        "tags": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-zа-яё0-9-]+$"
+            }
+        }
+    },
+    "additionalProperties": {}
+}

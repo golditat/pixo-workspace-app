@@ -1,0 +1,171 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Конфиг агента",
+    "description": "Файлы: agents/*.yml. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "name": {
+            "type": "string",
+            "minLength": 1
+        },
+        "enabled": {
+            "type": "boolean"
+        },
+        "instructions": {
+            "type": "string",
+            "pattern": "^agents\\/[a-z0-9][a-z0-9-]*\\.md$"
+        },
+        "model": {
+            "type": "string",
+            "minLength": 1
+        },
+        "triggers": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+                "anyOf": [
+                    {
+                        "type": "object",
+                        "properties": {
+                            "on": {
+                                "type": "string",
+                                "enum": [
+                                    "task.created",
+                                    "task.changed",
+                                    "pr.opened",
+                                    "pr.merged",
+                                    "branch.created"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "on"
+                        ],
+                        "additionalProperties": false
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "schedule": {
+                                "type": "string",
+                                "pattern": "^\\s*(\\S+\\s+){4}\\S+\\s*$"
+                            }
+                        },
+                        "required": [
+                            "schedule"
+                        ],
+                        "additionalProperties": false
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "manual": {
+                                "type": "boolean",
+                                "const": true
+                            }
+                        },
+                        "required": [
+                            "manual"
+                        ],
+                        "additionalProperties": false
+                    }
+                ]
+            }
+        },
+        "access": {
+            "type": "object",
+            "properties": {
+                "read": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                },
+                "write": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                }
+            },
+            "required": [
+                "read"
+            ],
+            "additionalProperties": false
+        },
+        "tools": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": [
+                    "search",
+                    "read_doc",
+                    "read_task",
+                    "list_tasks",
+                    "create_task",
+                    "update_task",
+                    "comment",
+                    "edit_doc",
+                    "write_artifact",
+                    "find_duplicates",
+                    "git_events"
+                ]
+            }
+        },
+        "policy": {
+            "type": "object",
+            "propertyNames": {
+                "type": "string",
+                "pattern": "^(\\*|[a-z_]+(\\.([a-z_]+|\\*))*)$"
+            },
+            "additionalProperties": {
+                "type": "string",
+                "enum": [
+                    "auto",
+                    "review",
+                    "deny"
+                ]
+            }
+        },
+        "limits": {
+            "type": "object",
+            "properties": {
+                "monthly_rub": {
+                    "type": "number",
+                    "minimum": 0
+                },
+                "max_changes_per_run": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                },
+                "max_runs_per_day": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                }
+            },
+            "additionalProperties": false
+        },
+        "notify": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+            }
+        }
+    },
+    "required": [
+        "name",
+        "instructions",
+        "triggers",
+        "access",
+        "tools",
+        "policy"
+    ],
+    "additionalProperties": false
+}

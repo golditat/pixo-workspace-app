@@ -17,6 +17,7 @@
         "typecheck": "pnpm -r typecheck",
         "test": "vitest run",
         "test:coverage": "vitest run --coverage",
+        "schema:export": "vitest run -u --project packages json-schema",
         "format": "prettier --write .",
         "test:e2e": "pnpm --filter @pixo/desktop test:e2e"
     },

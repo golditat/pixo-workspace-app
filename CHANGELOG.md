@@ -6,6 +6,14 @@
 
 ### Added
 
+- P-03: Zod-схемы всех файлов репозитория данных в `@pixo/core` (`src/schema`) — `workspace.yml`,
+  `access.yml`, `agents/*.yml`, frontmatter задачи, комментария, спринта, документа и
+  `artifact-meta`; `createTaskSchema(workspace)` проверяет задачу по типам, статусам, префиксу и
+  критериям оценки пространства.
+- P-03: `detectFileKind` и `checkFileData` — тип файла по пути и проверка содержимого вместе с именем
+  файла; `checkArtifactHtml` — размер ≤ 512 КБ, метаданные и запрет внешних скриптов, стилей и адресов.
+- P-03: JSON Schema (draft 2020-12) в `packages/core/schema/*.schema.json`, обновляется
+  `pnpm schema:export`, устаревшие файлы роняют тесты.
 - P-02: токены ДС PixoPro (`styles/tokens/tokens.css` — копия `tokens.json`), стили текста ДС
   (`typography.css`) и токены каркаса Workspace по макетам (`workspace.css`); шрифт Manrope своими
   файлами.
