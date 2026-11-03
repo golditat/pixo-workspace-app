@@ -33,3 +33,6 @@ export const accessSchema = z.strictObject({
 
 export type Access = z.infer<typeof accessSchema>;
 export type RolePermissions = z.infer<typeof rolePermissionsSchema>;
+
+/** Порядок ключей верхнего уровня при записи — как в схеме. */
+export const ACCESS_KEY_ORDER: readonly string[] = Object.keys(accessSchema.shape);

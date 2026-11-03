@@ -11,3 +11,5 @@ test-results
 
 # Сгенерировано из Zod-схем (pnpm schema:export)
 packages/core/schema/
+# Фикстуры round-trip — байт-в-байт как есть.
+packages/core/tests/fixtures/

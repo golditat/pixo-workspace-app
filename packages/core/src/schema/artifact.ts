@@ -8,6 +8,9 @@ export const ARTIFACT_ENTITIES = ['tasks', 'sprints'] as const;
 /** Предельный размер файла артефакта, байт (M7). */
 export const ARTIFACT_MAX_BYTES = 512 * 1024;
 
+/** Порядок полей artifact-meta при записи. */
+export const ARTIFACT_META_FIELD_ORDER = ['title', 'kind', 'data', 'prompt', 'created_by'] as const;
+
 /** Содержимое `<script type="application/json" id="artifact-meta">`. */
 export const artifactMetaSchema = z.looseObject({
     title: z.string().min(1),
@@ -37,17 +40,47 @@ function isExternalUrl(url: string): boolean {
     return scheme !== undefined && scheme !== 'data' && scheme !== 'blob';
 }
 
+export interface JsonScriptLocation {
+    /** Сколько таких скриптов в файле. */
+    count: number;
+    /** Начало и конец тега `<script>…</script>` первого из них. */
+    tagStart: number;
+    tagEnd: number;
+    /** Начало и конец содержимого между тегами. */
+    contentStart: number;
+    contentEnd: number;
+}
+
+/** Ищет `<script type="application/json" id="…">`; `null` — такого нет. */
+export function findJsonScript(html: string, id: string): JsonScriptLocation | null {
+    const re = new RegExp(
+        `(<script\\b(?=[^>]*\\bid\\s*=\\s*["']${id}["'])(?=[^>]*\\btype\\s*=\\s*["']application/json["'])[^>]*>)([\\s\\S]*?)</script\\s*>`,
+        'gi',
+    );
+    const matches = [...html.matchAll(re)];
+    const first = matches[0];
+    if (!first) return null;
+    const contentStart = first.index + (first[1] ?? '').length;
+    return {
+        count: matches.length,
+        tagStart: first.index,
+        tagEnd: first.index + first[0].length,
+        contentStart,
+        contentEnd: contentStart + (first[2] ?? '').length,
+    };
+}
+
 function readJsonScript(
     html: string,
     id: string,
 ): { found: boolean; text?: string; duplicated?: boolean } {
-    const re = new RegExp(
-        `<script\\b(?=[^>]*\\bid\\s*=\\s*["']${id}["'])(?=[^>]*\\btype\\s*=\\s*["']application/json["'])[^>]*>([\\s\\S]*?)</script\\s*>`,
-        'gi',
-    );
-    const matches = [...html.matchAll(re)];
-    if (matches.length === 0) return { found: false };
-    return { found: true, text: matches[0]?.[1] ?? '', duplicated: matches.length > 1 };
+    const found = findJsonScript(html, id);
+    if (!found) return { found: false };
+    return {
+        found: true,
+        text: html.slice(found.contentStart, found.contentEnd),
+        duplicated: found.count > 1,
+    };
 }
 
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {

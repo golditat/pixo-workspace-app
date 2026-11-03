@@ -70,3 +70,6 @@ export const agentSchema = z.strictObject({
 });
 
 export type Agent = z.infer<typeof agentSchema>;
+
+/** Порядок ключей верхнего уровня при записи — как в примере ТЗ. */
+export const AGENT_KEY_ORDER: readonly string[] = Object.keys(agentSchema.shape);

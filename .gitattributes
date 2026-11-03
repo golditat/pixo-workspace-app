@@ -1,0 +1,2 @@
+# Фикстуры round-trip сравниваются байт-в-байт: git не должен менять переводы строк.
+packages/core/tests/fixtures/** -text

@@ -134,3 +134,6 @@ export const workspaceSchema = z
 export type Workspace = z.infer<typeof workspaceSchema>;
 export type WorkspaceStatus = z.infer<typeof statusSchema>;
 export type ScoreField = z.infer<typeof scoreFieldSchema>;
+
+/** Порядок ключей верхнего уровня при записи — как в примере ТЗ. */
+export const WORKSPACE_KEY_ORDER: readonly string[] = Object.keys(workspaceSchema.shape);
