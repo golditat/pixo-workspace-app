@@ -129,3 +129,5 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - Rebase при конфликте отменяется и возвращает список файлов; слияние — P-08. Правки соседних строк
   frontmatter git считает конфликтом — поэтому критерий M1 «разные поля без диалога» закрывает P-08.
 - Rebase запускать от ссылки `refs/heads/main`, а не от хэша — иначе ветка не передвигается.
+- Clone — через init + `core.autocrlf=false` + fetch + checkout: на Windows системный git ставит
+  `autocrlf=true`, libgit2 его читает и портит LF (тест `tests/crlf.rs`).

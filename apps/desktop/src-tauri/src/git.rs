@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::path::Path;
 
-use git2::build::{CheckoutBuilder, RepoBuilder};
+use git2::build::CheckoutBuilder;
 use git2::{
     Cred, CredentialType, ErrorCode, FetchOptions, IndexAddOption, Oid, PushOptions, RebaseOptions,
     RemoteCallbacks, Repository, Signature, StatusOptions,
@@ -94,16 +94,28 @@ pub struct Repo {
 }
 
 impl Repo {
-    /// Клонирует `main` из `url` в `path`.
+    /// Клонирует `main` из `url` в `path`. Переводы строк не трогаются, даже если в системном
+    /// конфиге git стоит `core.autocrlf=true` (так на Windows): файлы данных сверяются байт-в-байт.
     pub fn clone(url: &str, path: &Path, credentials: Option<&GitCredentials>) -> Result<Self> {
-        let attempts = Cell::new(0);
-        let mut fetch = FetchOptions::new();
-        fetch.remote_callbacks(callbacks(credentials, &attempts));
-        let repo = RepoBuilder::new()
-            .branch(BRANCH)
-            .fetch_options(fetch)
-            .clone(url, path)?;
-        Ok(Self { repo })
+        let mut init = git2::RepositoryInitOptions::new();
+        init.initial_head(BRANCH).origin_url(url);
+        let repo = Repository::init_opts(path, &init)?;
+        {
+            let mut config = repo.config()?;
+            config.set_bool("core.autocrlf", false)?;
+            config.set_str("core.eol", "lf")?;
+            config.set_str(&format!("branch.{BRANCH}.remote"), REMOTE)?;
+            config.set_str(&format!("branch.{BRANCH}.merge"), LOCAL_REF)?;
+        }
+        let this = Self { repo };
+        this.fetch(credentials)?;
+        let upstream = this.upstream_oid()?.ok_or(Error::NoUpstream)?;
+        this.repo.reference(LOCAL_REF, upstream, true, "clone")?;
+        this.repo.set_head(LOCAL_REF)?;
+        let mut checkout = CheckoutBuilder::new();
+        checkout.force();
+        this.repo.checkout_head(Some(&mut checkout))?;
+        Ok(this)
     }
 
     pub fn open(path: &Path) -> Result<Self> {
