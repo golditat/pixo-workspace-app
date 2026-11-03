@@ -1,0 +1,312 @@
+//! Git-слой поверх libgit2: clone, fetch, commit, rebase на `origin/main`, push.
+//! Токен передаётся только через callback учётных данных и не пишется в `.git/config`.
+
+use std::cell::Cell;
+use std::path::Path;
+
+use git2::build::{CheckoutBuilder, RepoBuilder};
+use git2::{
+    Cred, CredentialType, ErrorCode, FetchOptions, IndexAddOption, Oid, PushOptions, RebaseOptions,
+    RemoteCallbacks, Repository, Signature, StatusOptions,
+};
+use serde::Serialize;
+
+use crate::auth::GitCredentials;
+use crate::error::{Error, Result};
+
+pub const REMOTE: &str = "origin";
+pub const BRANCH: &str = "main";
+const LOCAL_REF: &str = "refs/heads/main";
+const UPSTREAM_REF: &str = "refs/remotes/origin/main";
+
+/// Автор коммита.
+#[derive(Debug, Clone)]
+pub struct Author {
+    pub name: String,
+    pub email: String,
+}
+
+impl Author {
+    fn signature(&self) -> Result<Signature<'static>> {
+        Ok(Signature::now(&self.name, &self.email)?)
+    }
+}
+
+/// Состояние рабочей копии.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Status {
+    /// Изменённых, новых и удалённых файлов, ещё не в коммите.
+    pub changed: usize,
+    /// Коммитов, которых нет в `origin/main`.
+    pub ahead: usize,
+    /// Коммитов `origin/main`, которых нет локально.
+    pub behind: usize,
+}
+
+/// Чем закончился rebase на `origin/main`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum RebaseOutcome {
+    /// Локальная ветка уже содержит `origin/main`.
+    UpToDate,
+    /// Локальных коммитов не было — ветка просто передвинута.
+    FastForwarded,
+    /// Локальные коммиты переложены поверх `origin/main`.
+    Rebased { commits: usize },
+    /// Конфликт: rebase отменён, рабочая копия как до него. Слияние — в P-08.
+    Conflict { paths: Vec<String> },
+}
+
+/// Чем закончился push.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PushOutcome {
+    Pushed,
+    /// Хостинг отклонил push: non-fast-forward или защита ветки.
+    Rejected {
+        reason: String,
+    },
+}
+
+/// Callback-и с учётными данными. libgit2 зовёт callback повторно при неудаче,
+/// поэтому вторая попытка с тем же токеном — сразу ошибка, без бесконечного цикла.
+fn callbacks<'a>(credentials: Option<&'a GitCredentials>, attempts: &'a Cell<u8>) -> RemoteCallbacks<'a> {
+    let mut callbacks = RemoteCallbacks::new();
+    callbacks.credentials(move |_url, _username, allowed| {
+        let Some(credentials) = credentials else {
+            return Err(git2::Error::from_str("нужен вход на хостинг"));
+        };
+        if !allowed.contains(CredentialType::USER_PASS_PLAINTEXT) {
+            return Err(git2::Error::from_str("хостинг не принимает вход по токену"));
+        }
+        attempts.set(attempts.get() + 1);
+        if attempts.get() > 1 {
+            return Err(git2::Error::from_str("токен не подошёл — войдите заново"));
+        }
+        Cred::userpass_plaintext(&credentials.username, credentials.token.expose())
+    });
+    callbacks
+}
+
+/// Рабочая копия репозитория данных.
+pub struct Repo {
+    repo: Repository,
+}
+
+impl Repo {
+    /// Клонирует `main` из `url` в `path`.
+    pub fn clone(url: &str, path: &Path, credentials: Option<&GitCredentials>) -> Result<Self> {
+        let attempts = Cell::new(0);
+        let mut fetch = FetchOptions::new();
+        fetch.remote_callbacks(callbacks(credentials, &attempts));
+        let repo = RepoBuilder::new()
+            .branch(BRANCH)
+            .fetch_options(fetch)
+            .clone(url, path)?;
+        Ok(Self { repo })
+    }
+
+    pub fn open(path: &Path) -> Result<Self> {
+        Ok(Self {
+            repo: Repository::open(path)?,
+        })
+    }
+
+    pub fn path(&self) -> &Path {
+        self.repo.workdir().unwrap_or_else(|| self.repo.path())
+    }
+
+    /// Обновляет `origin/main`.
+    pub fn fetch(&self, credentials: Option<&GitCredentials>) -> Result<()> {
+        let attempts = Cell::new(0);
+        let mut options = FetchOptions::new();
+        options.remote_callbacks(callbacks(credentials, &attempts));
+        let mut remote = self.repo.find_remote(REMOTE)?;
+        remote.fetch(
+            &[format!("+{LOCAL_REF}:{UPSTREAM_REF}")],
+            Some(&mut options),
+            None,
+        )?;
+        Ok(())
+    }
+
+    pub fn status(&self) -> Result<Status> {
+        let mut options = StatusOptions::new();
+        options
+            .include_untracked(true)
+            .recurse_untracked_dirs(true)
+            .include_ignored(false);
+        let changed = self.repo.statuses(Some(&mut options))?.len();
+        let (ahead, behind) = match (self.head_oid()?, self.upstream_oid()?) {
+            (Some(local), Some(upstream)) => self.repo.graph_ahead_behind(local, upstream)?,
+            (Some(local), None) => (self.count_commits(local)?, 0),
+            _ => (0, 0),
+        };
+        Ok(Status {
+            changed,
+            ahead,
+            behind,
+        })
+    }
+
+    /// Коммитит все изменения, включая новые и удалённые файлы. `None` — коммитить нечего.
+    pub fn commit_all(&self, message: &str, author: &Author) -> Result<Option<Oid>> {
+        let mut index = self.repo.index()?;
+        index.add_all(["*"].iter(), IndexAddOption::DEFAULT, None)?;
+        index.update_all(["*"].iter(), None)?;
+        index.write()?;
+        let tree_id = index.write_tree()?;
+        let parent = match self.head_oid()? {
+            Some(oid) => Some(self.repo.find_commit(oid)?),
+            None => None,
+        };
+        if let Some(parent) = &parent {
+            if parent.tree_id() == tree_id {
+                return Ok(None);
+            }
+        }
+        let tree = self.repo.find_tree(tree_id)?;
+        let signature = author.signature()?;
+        let parents: Vec<_> = parent.iter().collect();
+        let oid = self
+            .repo
+            .commit(Some("HEAD"), &signature, &signature, message, &tree, &parents)?;
+        Ok(Some(oid))
+    }
+
+    /// Перекладывает локальные коммиты на `origin/main`. Рабочая копия должна быть чистой.
+    pub fn rebase_onto_upstream(&self, author: &Author) -> Result<RebaseOutcome> {
+        if self.status()?.changed > 0 {
+            return Err(Error::DirtyWorktree);
+        }
+        let upstream = self.upstream_oid()?.ok_or(Error::NoUpstream)?;
+        let Some(local) = self.head_oid()? else {
+            self.move_branch(upstream)?;
+            return Ok(RebaseOutcome::FastForwarded);
+        };
+        if local == upstream || self.repo.graph_descendant_of(local, upstream)? {
+            return Ok(RebaseOutcome::UpToDate);
+        }
+        if self.repo.graph_descendant_of(upstream, local)? {
+            self.move_branch(upstream)?;
+            return Ok(RebaseOutcome::FastForwarded);
+        }
+
+        // От ссылки, а не от хэша: иначе libgit2 не знает, какую ветку передвинуть после rebase.
+        let branch = self
+            .repo
+            .reference_to_annotated_commit(&self.repo.find_reference(LOCAL_REF)?)?;
+        let onto = self.repo.find_annotated_commit(upstream)?;
+        let mut options = RebaseOptions::new();
+        let mut checkout = CheckoutBuilder::new();
+        checkout.safe();
+        options.checkout_options(checkout);
+        let mut rebase = self
+            .repo
+            .rebase(Some(&branch), Some(&onto), None, Some(&mut options))?;
+        let signature = author.signature()?;
+        let mut commits = 0;
+        while let Some(operation) = rebase.next() {
+            operation?;
+            let index = self.repo.index()?;
+            if index.has_conflicts() {
+                let paths = conflict_paths(&index)?;
+                rebase.abort()?;
+                return Ok(RebaseOutcome::Conflict { paths });
+            }
+            match rebase.commit(None, &signature, None) {
+                Ok(_) => commits += 1,
+                // Изменение уже есть в origin/main — пустой коммит пропускаем.
+                Err(error) if error.code() == ErrorCode::Applied => {}
+                Err(error) => {
+                    rebase.abort()?;
+                    return Err(error.into());
+                }
+            }
+        }
+        rebase.finish(Some(&signature))?;
+        Ok(RebaseOutcome::Rebased { commits })
+    }
+
+    /// Отправляет `main` в `origin/main`.
+    pub fn push(&self, credentials: Option<&GitCredentials>) -> Result<PushOutcome> {
+        let attempts = Cell::new(0);
+        let rejected: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        let mut callbacks = callbacks(credentials, &attempts);
+        callbacks.push_update_reference(|_refname, status| {
+            if let Some(message) = status {
+                *rejected.borrow_mut() = Some(message.to_owned());
+            }
+            Ok(())
+        });
+        let mut options = PushOptions::new();
+        options.remote_callbacks(callbacks);
+        let mut remote = self.repo.find_remote(REMOTE)?;
+        let result = remote.push(&[format!("{LOCAL_REF}:{LOCAL_REF}")], Some(&mut options));
+        drop(options);
+        match result {
+            Err(error) if error.code() == ErrorCode::NotFastForward => Ok(PushOutcome::Rejected {
+                reason: "non-fast-forward".into(),
+            }),
+            Err(error) => Err(error.into()),
+            Ok(()) => match rejected.into_inner() {
+                Some(reason) => Ok(PushOutcome::Rejected { reason }),
+                None => {
+                    // Удалённая ветка теперь там же, где локальная.
+                    if let Some(local) = self.head_oid()? {
+                        self.repo.reference(UPSTREAM_REF, local, true, "push")?;
+                    }
+                    Ok(PushOutcome::Pushed)
+                }
+            },
+        }
+    }
+
+    fn head_oid(&self) -> Result<Option<Oid>> {
+        match self.repo.refname_to_id(LOCAL_REF) {
+            Ok(oid) => Ok(Some(oid)),
+            Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn upstream_oid(&self) -> Result<Option<Oid>> {
+        match self.repo.refname_to_id(UPSTREAM_REF) {
+            Ok(oid) => Ok(Some(oid)),
+            Err(error) if error.code() == ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn count_commits(&self, from: Oid) -> Result<usize> {
+        let mut walk = self.repo.revwalk()?;
+        walk.push(from)?;
+        Ok(walk.count())
+    }
+
+    /// Передвигает `main` на `target` и обновляет рабочую копию (без потери локальных правок —
+    /// вызывается только при чистой копии).
+    fn move_branch(&self, target: Oid) -> Result<()> {
+        let commit = self.repo.find_commit(target)?;
+        let mut checkout = CheckoutBuilder::new();
+        checkout.safe();
+        self.repo.checkout_tree(commit.as_object(), Some(&mut checkout))?;
+        self.repo.reference(LOCAL_REF, target, true, "fast-forward")?;
+        self.repo.set_head(LOCAL_REF)?;
+        Ok(())
+    }
+}
+
+fn conflict_paths(index: &git2::Index) -> Result<Vec<String>> {
+    let mut paths = Vec::new();
+    for conflict in index.conflicts()? {
+        let conflict = conflict?;
+        let entry = conflict.our.or(conflict.their).or(conflict.ancestor);
+        if let Some(entry) = entry {
+            paths.push(String::from_utf8_lossy(&entry.path).into_owned());
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}

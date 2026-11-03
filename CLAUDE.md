@@ -40,11 +40,10 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 Пакеты: `@pixo/core`, `@pixo/search`, `@pixo/mcp`, `@pixo/policy`, приложение `@pixo/desktop`
 (`apps/desktop`, Rust-часть в `src-tauri`).
 
-## Окружение (29.10.2026)
+## Окружение (04.11.2026)
 
-На машине есть Node 26 и git. **Нет pnpm, Rust (cargo/rustc) и gh.** pnpm можно запускать через
-`npx pnpm@10.34.9` или поставить глобально; Rust (rustup) нужен для `tauri dev/build` — ставить с
-согласия пользователя.
+Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.cargo/bin`, поставлен 04.11 для P-06 —
+в PATH шелла его может не быть: `export PATH="$HOME/.cargo/bin:$PATH"`). pnpm — через `npx pnpm@10.34.9`.
 
 ## Где остановились (04.11.2026)
 
@@ -55,8 +54,10 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 - **P-03** — PR #3 (`feat/P-03-schemas`, база — P-02). Всё зелёное, кроме Tauri build на macOS: задача
   дважды отменялась через 15 минут без единого шага — раннер не выдаётся (вероятно, минуты Actions).
 - **P-04** — PR #4 (`feat/P-04-parsers`, база — P-03).
-- **P-05** — PR (`feat/P-05-workspace-demo`, база — P-04). Стек: после мёрджей — rebase на main.
-- Tauri build на macOS в #3 и #4 отменяется через 15 минут без шагов — раннер не выдаётся.
+- **P-05** — PR #5 (`feat/P-05-workspace-demo`, база — P-04).
+- **P-06** — PR (`feat/P-06-git-layer`, база — P-05). Стек: после мёрджей — rebase на main.
+- Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
+  в #5 прошёл). Лечится `gh run rerun <id> --failed`.
 - После `pnpm add` пакета, который vite берёт как необязательный peer (`yaml`, `tsx`), node_modules
   остаются со старыми ссылками и падает typecheck desktop — помогает `pnpm install --force`. Сам `tsx`
   ни при чём: он в корне и запускает `fixtures/generate-large.ts`.
@@ -117,3 +118,14 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
   в frontmatter — `author: agent:<имя>`.
 - Демо — обычная папка; git-репозиторий собирает `createDemoRepo()` во временном каталоге.
   Результат генератора не коммитится (`fixtures/.generated/`).
+
+Решения P-06 (пользователь просил не спрашивать, взяты рекомендованные варианты):
+
+- git — `git2` с вшитыми libgit2 и OpenSSL: у участника не нужен установленный git.
+- Вход — device flow для GitLab (основной, можно свой адрес) и GitHub. client_id — из переменных
+  `PIXO_GITLAB_CLIENT_ID` / `PIXO_GITHUB_CLIENT_ID` при сборке; OAuth-приложение пользователь ещё не
+  регистрировал. Учётная запись в keychain — хост (`gitlab.com`), сервис `pro.pixo.workspace`.
+- Токен — тип `Secret` (Debug/Display = `***`), в git только через callback учётных данных.
+- Rebase при конфликте отменяется и возвращает список файлов; слияние — P-08. Правки соседних строк
+  frontmatter git считает конфликтом — поэтому критерий M1 «разные поля без диалога» закрывает P-08.
+- Rebase запускать от ссылки `refs/heads/main`, а не от хэша — иначе ветка не передвигается.

@@ -6,6 +6,13 @@
 
 ### Added
 
+- P-06: git-слой на Rust (`src-tauri/src/git.rs`, libgit2 вшит): clone, fetch, commit всех изменений,
+  rebase на `origin/main` (fast-forward, перенос коммитов, конфликт — отмена без потери работы), push с
+  распознаванием non-fast-forward и отказа защиты ветки.
+- P-06: вход через OAuth device flow (RFC 8628) на GitLab (в т. ч. свой адрес) и GitHub; токен сразу
+  уходит в keychain ОС (`keyring`) и не возвращается в интерфейс, не пишется в `.git/config` и логи.
+- P-06: команды Tauri `auth_*` и `repo_*`; интеграционные тесты на bare-репозиториях с двумя клиентами и
+  на фейковом сервере хостинга; `cargo fmt`, `clippy` и `cargo test` в CI на трёх ОС.
 - P-05: `fixtures/workspace-demo` — демо-репозиторий данных по макетам (доска и бэклог спринта
   2026-S22, «СБП — спецификация», калькулятор выплаты, 4 агента, участники и роли).
 - P-05: пакет `@pixo/fixtures` — `checkWorkspace` (схемы, round-trip, ссылки между файлами, циклы
