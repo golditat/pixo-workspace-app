@@ -210,27 +210,19 @@ describe('лента активности', () => {
 
     it('новый комментарий — отдельный файл с временем и автором в имени', () => {
         const at = Date.parse('2026-10-29T10:12:34.567Z');
-        const human = createComment('TASK-0142', 'maria-smirnova', '  Готово к ревью  ', at);
+        const human = createComment(
+            { target: 'TASK-0142', author: 'maria-smirnova', body: '  Готово к ревью  ' },
+            at,
+        );
         expect(human.path).toBe('comments/TASK-0142/20261029T101234Z-maria-smirnova.md');
         expect(human.text).toBe(
             '---\nauthor: maria-smirnova\ncreated: 2026-10-29T10:12:34Z\n---\nГотово к ревью\n',
         );
-        const agent = createComment('TASK-0142', 'agent:statuses', 'Перевёл', at);
+        const agent = createComment(
+            { target: 'TASK-0142', author: 'agent:statuses', body: 'Перевёл' },
+            at,
+        );
         expect(agent.path).toBe('comments/TASK-0142/20261029T101234Z-agent-statuses.md');
         expect(parseMarkdown(agent.text).success).toBe(true);
-    });
-});
-
-describe('куски текста', () => {
-    it('ссылки отдельно от текста', async () => {
-        const { textSegments } = await import('../../src');
-        expect(textSegments('См. [[sbp-spec]] и [[adr|ADR]].')).toEqual([
-            { text: 'См. ' },
-            { link: 'sbp-spec', alias: null },
-            { text: ' и ' },
-            { link: 'adr', alias: 'ADR' },
-            { text: '.' },
-        ]);
-        expect(textSegments('')).toEqual([]);
     });
 });

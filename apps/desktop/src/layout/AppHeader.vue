@@ -110,6 +110,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
             />
             {{ syncStatus }}
         </span>
+        <slot name="actions" />
         <PxButton
             v-if="conflict"
             size="sm"

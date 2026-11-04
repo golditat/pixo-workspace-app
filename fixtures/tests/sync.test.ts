@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createDraftTask, describeMove, planLinkRewrite, planMove, runSync } from '@pixo/core';
+import {
+    createComment,
+    createDraftTask,
+    describeMove,
+    planLinkRewrite,
+    planMove,
+    runSync,
+} from '@pixo/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { checkWorkspace, CliGit, createDemoRepo, readWorkspace } from '../src';
@@ -348,5 +355,32 @@ describe('перепись ссылок при переименовании (P-1
         );
         expect(read(a, 'docs/notes/note-01.md')).toContain('[[vyplaty-po-sbp#Поток выплаты]]');
         expect(read(a, 'docs/notes/note-03.md')).toContain('[[payouts/vyplaty-po-sbp]]');
+    });
+});
+
+describe('комментарии файлами (P-15)', () => {
+    it('критерий: два одновременных комментария к одной задаче — без конфликта', async () => {
+        const { a, b } = world();
+        // Одна и та же секунда, два автора: файлы разные, git сливает их без конфликта.
+        const now = Date.parse('2026-11-04T09:00:00Z');
+        const write = (git: CliGit, author: string, body: string, replyTo?: string) => {
+            const comment = createComment({ target: 'TASK-0142', author, body, replyTo }, now);
+            mkdirSync(join(git.dir, 'comments/TASK-0142'), { recursive: true });
+            writeFileSync(join(git.dir, comment.path), comment.text);
+            return comment.path;
+        };
+        const fromA = write(a, 'maria-smirnova', 'Беру повторы на себя, @ivan-petrov');
+        const fromB = write(b, 'ivan-petrov', 'Ок', '20261028T134000Z-maria-smirnova');
+        expect(await runSync(a, options)).toMatchObject({ kind: 'synced', pushed: true });
+        expect(await runSync(b, options)).toMatchObject({ kind: 'synced', pushed: true });
+        expect(await runSync(a, options)).toMatchObject({ kind: 'synced', pushed: false });
+        for (const git of [a, b]) {
+            expect(read(git, fromA)).toContain('Беру повторы на себя');
+            expect(read(git, fromB)).toContain('reply_to: 20261028T134000Z-maria-smirnova');
+        }
+        expect(a.git('log', '--format=%s', '-3', 'origin/main')).toContain('comment(TASK-0142)');
+        expect(
+            checkWorkspace(readWorkspace(a.dir)).filter((i) => i.path.startsWith('comments/')),
+        ).toEqual([]);
     });
 });

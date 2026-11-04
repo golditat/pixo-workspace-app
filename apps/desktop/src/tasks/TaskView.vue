@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import {
+    type LinkOption,
+    type MemberOption,
     plural,
     type StatusInfo,
     type StatusStep,
     TASK_TYPE_LABELS,
     type TaskCard,
-    textSegments,
 } from '@pixo/core';
-import { Check, Clock, FileCode, FileText, Lock } from 'lucide-vue-next';
+import { Check, Clock, CornerDownRight, FileCode, FileText, Lock } from 'lucide-vue-next';
 import { ref } from 'vue';
 
 import { PxAvatar, PxBadge, PxButton, PxCard } from '../ui';
+import CommentEditor from './CommentEditor.vue';
+import RichText from './RichText.vue';
 import type { ActivityView } from './types';
 
 const {
@@ -26,6 +29,8 @@ const {
     blockers,
     activity,
     linkLabel,
+    members = [],
+    links = [],
 } = defineProps<{
     card: TaskCard;
     label: string;
@@ -39,22 +44,59 @@ const {
     blockers: { id: string; path: string | null; title: string; status: StatusInfo }[];
     activity: ActivityView[];
     linkLabel: (target: string) => string;
+    members?: readonly MemberOption[];
+    links?: readonly LinkOption[];
 }>();
 
 const emit = defineEmits<{
     status: [status: string];
     toggle: [index: number];
-    comment: [body: string];
+    comment: [body: string, replyTo?: string];
+    edit: [path: string, body: string];
+    remove: [path: string];
     open: [path: string];
     openLink: [target: string];
     source: [];
 }>();
 
 const draft = ref('');
-function send(): void {
-    if (!draft.value.trim()) return;
-    emit('comment', draft.value);
+function send(body: string): void {
+    emit('comment', body);
     draft.value = '';
+}
+
+// Ответ, правка и удаление — по одному комментарию за раз.
+const replying = ref<string | null>(null);
+const replyText = ref('');
+const editing = ref<string | null>(null);
+const editText = ref('');
+const confirming = ref<string | null>(null);
+
+function startReply(stem: string): void {
+    editing.value = null;
+    replying.value = stem;
+    replyText.value = '';
+}
+
+function sendReply(stem: string, body: string): void {
+    emit('comment', body, stem);
+    replying.value = null;
+}
+
+function startEdit(path: string, body: string): void {
+    replying.value = null;
+    editing.value = path;
+    editText.value = body;
+}
+
+function saveEdit(path: string, body: string): void {
+    emit('edit', path, body);
+    editing.value = null;
+}
+
+function remove(path: string): void {
+    emit('remove', path);
+    confirming.value = null;
 }
 
 function sprintText(days: number): string {
@@ -165,20 +207,11 @@ function sprintText(days: number): string {
                     v-if="card.description"
                     class="task-view__text"
                 >
-                    <template
-                        v-for="(part, index) in textSegments(card.description)"
-                        :key="index"
-                    >
-                        <button
-                            v-if="'link' in part"
-                            type="button"
-                            class="task-view__link"
-                            @click="emit('openLink', part.link)"
-                        >
-                            {{ part.alias ?? linkLabel(part.link) }}
-                        </button>
-                        <template v-else>{{ part.text }}</template>
-                    </template>
+                    <RichText
+                        :text="card.description"
+                        :link-label="linkLabel"
+                        @open-link="(target) => emit('openLink', target)"
+                    />
                 </p>
                 <p
                     v-else
@@ -244,28 +277,109 @@ function sprintText(days: number): string {
                         <div class="task-view__event-body">
                             <span class="task-view__event-head">
                                 {{ item.name }}
-                                <span class="task-view__event-time">· {{ item.when }}</span>
+                                <span class="task-view__event-time">
+                                    · {{ item.when
+                                    }}<template v-if="item.comment?.edited"> · изменён</template>
+                                </span>
                             </span>
-                            <div
-                                v-if="item.kind === 'comment'"
-                                class="task-view__bubble"
-                                :class="{ 'task-view__bubble--agent': item.agent }"
+                            <span
+                                v-if="item.comment?.replyTo"
+                                class="task-view__reply-to"
                             >
-                                <template
-                                    v-for="(part, index) in textSegments(item.text)"
-                                    :key="index"
+                                <CornerDownRight
+                                    :size="14"
+                                    :stroke-width="1.8"
+                                    aria-hidden="true"
+                                />
+                                в ответ {{ item.comment.replyTo }}
+                            </span>
+                            <template v-if="item.comment">
+                                <CommentEditor
+                                    v-if="editing === item.comment.path"
+                                    v-model="editText"
+                                    label="Изменить комментарий"
+                                    submit-label="Сохранить"
+                                    hide-label
+                                    cancelable
+                                    :members="members"
+                                    :links="links"
+                                    @submit="(body) => saveEdit(item.comment!.path, body)"
+                                    @cancel="editing = null"
+                                />
+                                <div
+                                    v-else
+                                    class="task-view__bubble"
+                                    :class="{ 'task-view__bubble--agent': item.agent }"
+                                >
+                                    <RichText
+                                        :text="item.text"
+                                        :link-label="linkLabel"
+                                        @open-link="(target) => emit('openLink', target)"
+                                    />
+                                </div>
+                                <div
+                                    v-if="confirming === item.comment.path"
+                                    class="task-view__confirm"
+                                    role="group"
+                                    aria-label="Удалить комментарий?"
+                                >
+                                    Удалить комментарий?
+                                    <PxButton
+                                        variant="danger"
+                                        size="sm"
+                                        @click="remove(item.comment.path)"
+                                    >
+                                        Удалить
+                                    </PxButton>
+                                    <PxButton
+                                        variant="ghost"
+                                        size="sm"
+                                        @click="confirming = null"
+                                    >
+                                        Отмена
+                                    </PxButton>
+                                </div>
+                                <div
+                                    v-else-if="editing !== item.comment.path"
+                                    class="task-view__comment-actions"
                                 >
                                     <button
-                                        v-if="'link' in part"
                                         type="button"
-                                        class="task-view__link"
-                                        @click="emit('openLink', part.link)"
+                                        class="task-view__action"
+                                        @click="startReply(item.comment.stem)"
                                     >
-                                        {{ part.alias ?? linkLabel(part.link) }}
+                                        Ответить
                                     </button>
-                                    <template v-else>{{ part.text }}</template>
-                                </template>
-                            </div>
+                                    <template v-if="item.comment.canManage">
+                                        <button
+                                            type="button"
+                                            class="task-view__action"
+                                            @click="startEdit(item.comment.path, item.comment.body)"
+                                        >
+                                            Изменить
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="task-view__action"
+                                            @click="confirming = item.comment.path"
+                                        >
+                                            Удалить
+                                        </button>
+                                    </template>
+                                </div>
+                                <CommentEditor
+                                    v-if="replying === item.comment.stem"
+                                    v-model="replyText"
+                                    :label="`Ответ ${item.name}`"
+                                    submit-label="Ответить"
+                                    hide-label
+                                    cancelable
+                                    :members="members"
+                                    :links="links"
+                                    @submit="(body) => sendReply(item.comment!.stem, body)"
+                                    @cancel="replying = null"
+                                />
+                            </template>
                             <span
                                 v-else
                                 class="task-view__change"
@@ -275,31 +389,14 @@ function sprintText(days: number): string {
                         </div>
                     </li>
                 </ul>
-                <form
-                    class="task-view__composer"
-                    @submit.prevent="send"
-                >
-                    <label
-                        for="task-comment"
-                        class="task-view__composer-label"
-                    >
-                        Комментарий
-                    </label>
-                    <textarea
-                        id="task-comment"
-                        v-model="draft"
-                        class="task-view__textarea"
-                        placeholder="Напишите комментарий, @ — упомянуть, [[ — ссылка"
-                    />
-                    <div class="task-view__composer-actions">
-                        <PxButton
-                            type="submit"
-                            :disabled="!draft.trim()"
-                        >
-                            Отправить комментарий
-                        </PxButton>
-                    </div>
-                </form>
+                <CommentEditor
+                    v-model="draft"
+                    label="Комментарий"
+                    submit-label="Отправить комментарий"
+                    :members="members"
+                    :links="links"
+                    @submit="send"
+                />
             </PxCard>
         </div>
 
@@ -581,23 +678,6 @@ function sprintText(days: number): string {
     color: var(--text-muted);
 }
 
-.task-view__link {
-    display: inline-flex;
-    padding: var(--nudge) var(--space-8);
-    font: inherit;
-    font-weight: 700;
-    color: var(--primary);
-    white-space: normal;
-    cursor: pointer;
-    background: var(--primary-tint);
-    border: 0;
-    border-radius: var(--radius-8);
-}
-
-.task-view__link:hover {
-    color: var(--primary-hover);
-}
-
 .task-view__criteria {
     display: flex;
     flex-direction: column;
@@ -695,42 +775,48 @@ function sprintText(days: number): string {
     border: var(--line) solid var(--primary-soft);
 }
 
-.task-view__change {
+.task-view__reply-to {
+    display: inline-flex;
+    gap: var(--space-4);
+    align-items: center;
+    font: var(--text-caption);
+    color: var(--text-muted);
+}
+
+.task-view__comment-actions {
+    display: flex;
+    gap: var(--space-12);
+}
+
+.task-view__action {
+    padding: 0;
+    font: var(--text-caption);
+    font-weight: 700;
+    color: var(--text-muted);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.task-view__action:hover,
+.task-view__action:focus-visible {
+    color: var(--primary);
+}
+
+.task-view__confirm {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+    align-items: center;
     font: var(--text-small);
     font-weight: 600;
     color: var(--text-2);
 }
 
-.task-view__composer {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-}
-
-.task-view__composer-label {
+.task-view__change {
     font: var(--text-small);
-    font-weight: 700;
-    color: var(--ink);
-}
-
-.task-view__textarea {
-    min-height: var(--comment-min);
-    padding: var(--space-12) var(--space-14);
-    font: var(--text-body);
-    color: var(--text-strong);
-    resize: vertical;
-    border: var(--line) solid var(--border-control);
-    border-radius: var(--radius-12);
-}
-
-.task-view__textarea:focus-visible {
-    outline: var(--line-bold) solid var(--primary);
-    outline-offset: var(--line-bold);
-}
-
-.task-view__composer-actions {
-    display: flex;
-    justify-content: flex-end;
+    font-weight: 600;
+    color: var(--text-2);
 }
 
 .task-view__props {

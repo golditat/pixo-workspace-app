@@ -37,6 +37,7 @@ pub fn run() {
             commands::repo_read_many,
             commands::repo_file_history,
             commands::repo_read_at_commit,
+            commands::repo_commits_since,
             commands::repo_move,
             commands::repo_remove,
         ])

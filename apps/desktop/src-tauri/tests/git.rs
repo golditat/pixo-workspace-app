@@ -795,3 +795,54 @@ fn file_history_follows_renames() {
         Vec::new()
     );
 }
+
+#[test]
+fn commits_since_lists_changed_paths_after_mark() {
+    let world = World::new();
+    let repo = world.client("a");
+    let mark = repo.head().unwrap().unwrap();
+    edit(
+        &repo,
+        "tasks/TASK-0142.md",
+        "assignee: ivan-petrov",
+        "assignee: margarita-p",
+    );
+    fs::create_dir_all(repo.path().join("comments/TASK-0142")).unwrap();
+    fs::write(
+        repo.path()
+            .join("comments/TASK-0142/20261029T101200Z-ivan-petrov.md"),
+        "---\nauthor: ivan-petrov\ncreated: 2026-10-29T10:12:00Z\n---\n@margarita-p глянь\n",
+    )
+    .unwrap();
+    repo.commit_all("task(TASK-0142): assign\n\nAgent: statuses\n", &author("ivan"))
+        .unwrap();
+    fs::remove_file(repo.path().join("workspace.yml")).unwrap();
+    repo.commit_all("chore: remove", &author("ivan")).unwrap();
+
+    let commits = repo.commits_since(Some(&mark), 10).unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0].paths, vec!["workspace.yml".to_owned()]);
+    assert_eq!(
+        commits[1].paths,
+        vec![
+            "comments/TASK-0142/20261029T101200Z-ivan-petrov.md".to_owned(),
+            "tasks/TASK-0142.md".to_owned()
+        ]
+    );
+    assert_eq!(commits[1].parent.as_deref(), Some(mark.as_str()));
+    assert_eq!(commits[1].agent.as_deref(), Some("statuses"));
+    assert_eq!(commits[1].email, "ivan@example.com");
+
+    // Без отметки и с неизвестной — последние коммиты; первый — без родителя.
+    let all = repo.commits_since(None, 10).unwrap();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[2].parent, None);
+    assert_eq!(all[2].paths.len(), 2);
+    assert_eq!(repo.commits_since(Some("zzz"), 1).unwrap().len(), 1);
+    assert_eq!(
+        repo.commits_since(Some("0123456789012345678901234567890123456789"), 10)
+            .unwrap()
+            .len(),
+        3
+    );
+}

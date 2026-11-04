@@ -274,6 +274,15 @@ pub async fn repo_file_history(
 }
 
 #[tauri::command]
+pub async fn repo_commits_since(
+    path: PathBuf,
+    from: Option<String>,
+    limit: Option<usize>,
+) -> Result<Vec<crate::git::CommitEntry>> {
+    blocking(move || Repo::open(&path)?.commits_since(from.as_deref(), limit.unwrap_or(200))).await
+}
+
+#[tauri::command]
 pub async fn repo_read_at_commit(path: PathBuf, commit: String, file: String) -> Result<Option<String>> {
     blocking(move || Repo::open(&path)?.read_at_commit(&commit, &file)).await
 }
