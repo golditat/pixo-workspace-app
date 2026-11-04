@@ -110,3 +110,99 @@ fn github_pull_request_and_errors_without_token() {
     assert!(text.contains("422") && text.contains("already exists"), "{text}");
     assert!(!text.contains("ghp-x"));
 }
+
+#[test]
+fn endpoints_allowed_for_people() {
+    use pixo_workspace_lib::hosting::allowed_endpoint;
+    let own = "pixo_pro/knowledge";
+    assert!(allowed_endpoint(
+        "GET",
+        "/projects/pixo_pro%2Fknowledge/members/all",
+        own
+    ));
+    assert!(allowed_endpoint(
+        "GET",
+        "/projects/pixo_pro%2Ffinance/members/all",
+        own
+    ));
+    assert!(allowed_endpoint("GET", "/users?username=olga", own));
+    assert!(allowed_endpoint(
+        "POST",
+        "/projects/pixo_pro%2Fknowledge/merge_requests/3/approve",
+        own
+    ));
+    assert!(allowed_endpoint(
+        "PUT",
+        "/projects/pixo_pro%2Fknowledge/merge_requests/3/merge",
+        own
+    ));
+    assert!(!allowed_endpoint(
+        "POST",
+        "/projects/pixo_pro%2Fother/members",
+        own
+    ));
+    assert!(!allowed_endpoint("DELETE", "/projects/pixo_pro%2Fknowledge", own));
+    assert!(!allowed_endpoint("GET", "/admin/users", own));
+    assert!(!allowed_endpoint("GET", "/projects/../admin", own));
+    assert!(!allowed_endpoint("GET", "projects/x", own));
+}
+
+#[test]
+fn gitlab_call_get_post_and_errors() {
+    use pixo_workspace_lib::hosting::gitlab_call;
+    let mut server = Server::new();
+    server
+        .mock("GET", "/projects/p%2Fq/members/all")
+        .match_header("authorization", "Bearer glpat-x")
+        .with_body(r#"[{"username":"a","name":"A","access_level":40}]"#)
+        .create();
+    server
+        .mock("POST", "/projects/p%2Fq/merge_requests/3/approve")
+        .with_status(201)
+        .with_body("")
+        .create();
+    server
+        .mock("PUT", "/projects/p%2Fq/merge_requests/3/merge")
+        .match_body(Matcher::PartialJsonString(
+            r#"{"merge_when_pipeline_succeeds":true}"#.into(),
+        ))
+        .with_body(r#"{"state":"merged"}"#)
+        .create();
+    server
+        .mock("GET", "/projects/p%2Fq/bad")
+        .with_status(403)
+        .with_body("forbidden")
+        .create();
+    server
+        .mock("GET", "/projects/p%2Fq/html")
+        .with_body("<html>")
+        .create();
+    let token = Secret::new("glpat-x");
+    let url = server.url();
+    let members = gitlab_call(&url, &token, "GET", "/projects/p%2Fq/members/all", None).unwrap();
+    assert_eq!(members[0]["username"], "a");
+    assert!(gitlab_call(
+        &url,
+        &token,
+        "POST",
+        "/projects/p%2Fq/merge_requests/3/approve",
+        None
+    )
+    .unwrap()
+    .is_null());
+    let merged = gitlab_call(
+        &url,
+        &token,
+        "PUT",
+        "/projects/p%2Fq/merge_requests/3/merge",
+        Some(&serde_json::json!({ "merge_when_pipeline_succeeds": true })),
+    )
+    .unwrap();
+    assert_eq!(merged["state"], "merged");
+    let error = gitlab_call(&url, &token, "GET", "/projects/p%2Fq/bad", None)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("403") && error.contains("forbidden") && !error.contains("glpat-x"));
+    assert!(gitlab_call(&url, &token, "GET", "/projects/p%2Fq/html", None).is_err());
+    assert!(gitlab_call(&url, &token, "DELETE", "/x", None).is_err());
+}

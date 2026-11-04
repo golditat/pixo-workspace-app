@@ -131,3 +131,53 @@ pub fn open_merge_request(
         }
     }
 }
+
+/// Можно ли вызвать этот адрес API от имени человека: читать — проекты и пользователей,
+/// менять — только свой проект. Защита на случай, если в интерфейс попадёт чужой код.
+pub fn allowed_endpoint(method: &str, endpoint: &str, own_project: &str) -> bool {
+    if endpoint.contains("..") || !endpoint.starts_with('/') {
+        return false;
+    }
+    let own = format!("/projects/{}/", own_project.replace('/', "%2F"));
+    let own_exact = format!("/projects/{}", own_project.replace('/', "%2F"));
+    match method {
+        "GET" => endpoint.starts_with("/projects/") || endpoint.starts_with("/users?username="),
+        "POST" | "PUT" => endpoint.starts_with(&own) || endpoint == own_exact,
+        _ => false,
+    }
+}
+
+/// Вызов API GitLab: ответ — JSON как есть. Ошибка хостинга — `Error::Http` со статусом.
+pub fn gitlab_call(
+    api: &str,
+    token: &Secret,
+    method: &str,
+    endpoint: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<serde_json::Value> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let url = format!("{api}{endpoint}");
+    let auth = format!("Bearer {}", token.expose());
+    let mut response = match (method, body) {
+        ("GET", _) => agent.get(&url).header("Authorization", &auth).call()?,
+        ("POST", Some(body)) => agent.post(&url).header("Authorization", &auth).send_json(body)?,
+        ("POST", None) => agent.post(&url).header("Authorization", &auth).send_empty()?,
+        ("PUT", Some(body)) => agent.put(&url).header("Authorization", &auth).send_json(body)?,
+        ("PUT", None) => agent.put(&url).header("Authorization", &auth).send_empty()?,
+        _ => return Err(Error::Other(format!("Метод {method} не поддерживается"))),
+    };
+    let status = response.status();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    if !status.is_success() {
+        let short: String = text.chars().take(300).collect();
+        return Err(Error::Http(format!("{} {endpoint}: {short}", status.as_u16())));
+    }
+    if text.trim().is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_str(&text).map_err(|e| Error::Http(format!("ответ не JSON: {e}")))
+}

@@ -4,6 +4,7 @@ import {
     type BulkAction,
     frameworkLabel,
     plural,
+    type Role,
     type SlashCommand,
     type TreeNode,
 } from '@pixo/core';
@@ -26,6 +27,9 @@ import type { SectionId } from './layout/sections';
 import TaskList from './list/TaskList.vue';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
 import SearchBox from './search/SearchBox.vue';
+import AccessView from './settings/AccessView.vue';
+import SettingsNav from './settings/SettingsNav.vue';
+import { useAccessStore } from './stores/access';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
@@ -49,6 +53,37 @@ const board = useBoardStore();
 const list = useListStore();
 const importer = useImportStore();
 const search = useSearchStore();
+const access = useAccessStore();
+watch(section, (next) => {
+    if (next === 'settings') void access.load();
+});
+
+async function proposeRole(login: string, role: Role | null): Promise<void> {
+    try {
+        const url = await access.changeRole(login, role);
+        if (url) sync.notify(`Смена роли отправлена на утверждение: ${url}`);
+    } catch (error) {
+        sync.notify(
+            `Не удалось предложить смену роли: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+}
+
+async function inviteMember(login: string, role: Role): Promise<void> {
+    try {
+        const url = await access.invite(login, role);
+        if (url) sync.notify(`${login} приглашён, роль — на утверждении: ${url}`);
+    } catch (error) {
+        sync.notify(error instanceof Error ? error.message : String(error));
+    }
+}
+
+/** «Изменить» правила ролей — access.yml в редакторе (уйдёт на утверждение при синхронизации). */
+function editRoles(): void {
+    section.value = 'docs';
+    workspace.showAll = true;
+    workspace.select('access.yml');
+}
 
 /** Результат поиска: задача — карточка, документ — в разделе документов. */
 function openSearchHit(path: string): void {
@@ -136,6 +171,7 @@ onMounted(async () => {
 });
 
 const breadcrumbs = computed(() => {
+    if (section.value === 'settings') return ['Настройки', 'Участники и доступ'];
     if (section.value === 'board' && !boardTask.value) {
         const sprint = board.board.sprint;
         return ['tasks', sprint ? `Спринт ${sprint.id}` : 'Доска'];
@@ -258,7 +294,13 @@ const syncTone = computed<SyncTone>(() => {
             />
         </template>
         <template
-            v-if="workspace.port && section === 'docs'"
+            v-if="workspace.port && section === 'settings'"
+            #sidebar
+        >
+            <SettingsNav />
+        </template>
+        <template
+            v-else-if="workspace.port && section === 'docs'"
             #sidebar
         >
             <FileTree
@@ -320,8 +362,28 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
+        <AccessView
+            v-if="workspace.port && section === 'settings'"
+            :rows="access.rows"
+            :matrix="access.matrix"
+            :checks="access.overview?.checks ?? null"
+            :has-code-owners="access.hasCodeOwners"
+            :has-policy-ci="access.hasPolicyCi"
+            :workspace-name="workspace.name"
+            :sections="access.sections"
+            :section-members="(repo) => access.overview?.sections.get(repo)?.size ?? 0"
+            :members-url="access.overview?.membersUrl ?? null"
+            :can-propose="access.canPropose"
+            :can-approve="access.canApprove"
+            :me="access.me"
+            :error="access.error"
+            @role="proposeRole"
+            @approve="access.approve"
+            @invite="inviteMember"
+            @edit-roles="editRoles"
+        />
         <BoardView
-            v-if="workspace.port && section === 'board' && !boardTask"
+            v-else-if="workspace.port && section === 'board' && !boardTask"
             v-model:scope="board.scope"
             v-model:filter="board.filter"
             :board="board.board"

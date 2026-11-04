@@ -144,7 +144,8 @@ export function buildTree(entries: readonly TreeEntry[], options: TreeOptions = 
     };
 
     // Корневые папки ТЗ видны, даже если пусты.
-    for (const root of visibleRoots) folder(root);
+    // Корневые папки ТЗ — всегда; раздел — когда в нём есть файлы (не склонированный пока не показываем).
+    for (const root of TREE_ROOTS) folder(root);
 
     for (const { path, head } of entries) {
         const hidden = isHidden(path, visibleRoots);

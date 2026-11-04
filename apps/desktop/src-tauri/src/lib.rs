@@ -41,6 +41,8 @@ pub fn run() {
             commands::repo_commits_since,
             commands::repo_propose,
             commands::repo_outgoing,
+            commands::hosting_api,
+            commands::repo_project,
             commands::repo_move,
             commands::repo_remove,
         ])

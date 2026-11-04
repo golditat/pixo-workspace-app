@@ -1,0 +1,38 @@
+# policy-check для репозитория данных Pixo Workspace (GitLab CI).
+#
+# Подключение в .gitlab-ci.yml репозитория данных:
+#   include:
+#     - local: .gitlab/policy-check.gitlab-ci.yml
+# Рядом лежит .gitlab/pixo-policy.mjs — собранный CLI (`pnpm --filter @pixo/policy bundle`);
+# в репозиторий данных его кладёт шаблон пространства (P-21).
+#
+# Переменная проекта (Settings → CI/CD → Variables, masked + protected):
+#   PIXO_BOT_TOKEN — токен бота проекта с правами api и write_repository.
+#
+# Правила (access.yml, workspace.yml) и сам скрипт проверки всегда берутся из целевой ветки,
+# а не из проверяемых изменений: MR не может ослабить проверку сам себе.
+
+.pixo-policy:
+    image: node:24-alpine
+    variables:
+        GIT_DEPTH: 0
+    before_script:
+        - apk add --no-cache git >/dev/null
+        - git fetch --quiet origin "$CI_DEFAULT_BRANCH"
+        - git show "origin/$CI_DEFAULT_BRANCH:.gitlab/pixo-policy.mjs" > /tmp/pixo-policy.mjs
+
+# Каждый MR: таблица действий комментарием, review → метка needs-review, deny → MR закрыт.
+policy-check:mr:
+    extends: .pixo-policy
+    rules:
+        - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    script:
+        - node /tmp/pixo-policy.mjs gitlab-mr
+
+# Каждый push в main: обошли приложение и нарушили правила — MR с откатом и упоминание админов.
+policy-check:main:
+    extends: .pixo-policy
+    rules:
+        - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    script:
+        - node /tmp/pixo-policy.mjs gitlab-push

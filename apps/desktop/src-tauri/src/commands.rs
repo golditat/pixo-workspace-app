@@ -232,6 +232,43 @@ pub async fn repo_propose(
     .await
 }
 
+/// API GitLab от имени человека (экран «Участники и доступ»): проект — из `origin`.
+#[tauri::command]
+pub async fn hosting_api(
+    path: PathBuf,
+    host: Host,
+    method: String,
+    endpoint: String,
+    body: Option<serde_json::Value>,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value> {
+    let provider = host.provider()?;
+    if provider.kind != HostKind::Gitlab {
+        return Err(Error::Other("Экран доступа работает с GitLab".into()));
+    }
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || {
+        let project = crate::hosting::project_path(&Repo::open(&path)?.origin_url()?)?;
+        if !crate::hosting::allowed_endpoint(&method, &endpoint, &project) {
+            return Err(Error::Other(format!("Запрос {method} {endpoint} не разрешён")));
+        }
+        crate::hosting::gitlab_call(
+            &crate::hosting::api_base(&provider),
+            &credentials.token,
+            &method,
+            &endpoint,
+            body.as_ref(),
+        )
+    })
+    .await
+}
+
+/// Адрес проекта на хостинге (`group/project`) — для запросов к API.
+#[tauri::command]
+pub async fn repo_project(path: PathBuf) -> Result<String> {
+    blocking(move || crate::hosting::project_path(&Repo::open(&path)?.origin_url()?)).await
+}
+
 #[tauri::command]
 pub async fn repo_outgoing(path: PathBuf) -> Result<Vec<String>> {
     blocking(move || Repo::open(&path)?.outgoing()).await

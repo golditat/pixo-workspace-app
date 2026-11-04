@@ -225,6 +225,8 @@ export function demoWorkspace(): MemoryWorkspace {
         [
             '../../../../fixtures/workspace-demo/**/*',
             '../../../../fixtures/workspace-demo/.aiignore',
+            '../../../../fixtures/workspace-demo/.gitlab-ci.yml',
+            '../../../../fixtures/workspace-demo/.gitlab/*',
         ],
         { query: '?raw', import: 'default', eager: true },
     );

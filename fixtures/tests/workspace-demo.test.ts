@@ -164,7 +164,8 @@ describe('workspace-demo совпадает с макетами', () => {
             '*': 'deny',
         });
         const ws = data('workspace.yml') as Workspace;
-        expect(ws.sections).toBeUndefined();
+        // Раздел finance подключён (экран 7), но его файлов в демо нет — только запрет для ИИ.
+        expect(ws.sections).toEqual([{ path: 'finance', repo: 'pixo/pixo-workspace-finance' }]);
         expect(files.get('.aiignore')).toContain('finance/**');
     });
 });
