@@ -233,6 +233,11 @@ pub async fn repo_propose(
 }
 
 #[tauri::command]
+pub async fn repo_outgoing(path: PathBuf) -> Result<Vec<String>> {
+    blocking(move || Repo::open(&path)?.outgoing()).await
+}
+
+#[tauri::command]
 pub async fn repo_changes(path: PathBuf) -> Result<Vec<ChangedFile>> {
     blocking(move || Repo::open(&path)?.changes()).await
 }

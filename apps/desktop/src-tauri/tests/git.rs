@@ -915,3 +915,22 @@ fn commit_to_branch_leaves_main_and_work_copy_alone() {
         Err(Error::BadPath(_))
     ));
 }
+
+#[test]
+fn outgoing_lists_paths_ahead_of_origin() {
+    let world = World::new();
+    let repo = world.client("a");
+    assert!(repo.outgoing().unwrap().is_empty());
+    edit(&repo, "tasks/TASK-0142.md", "status: todo", "status: in-progress");
+    fs::write(repo.path().join("docs.md"), "x").unwrap();
+    fs::remove_file(repo.path().join("workspace.yml")).unwrap();
+    repo.commit_all("change", &author("a")).unwrap();
+    assert_eq!(
+        repo.outgoing().unwrap(),
+        vec![
+            "docs.md".to_owned(),
+            "tasks/TASK-0142.md".to_owned(),
+            "workspace.yml".to_owned()
+        ]
+    );
+}

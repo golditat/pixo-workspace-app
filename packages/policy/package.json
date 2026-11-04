@@ -5,9 +5,22 @@
     "private": true,
     "type": "module",
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./node": "./src/node.ts"
     },
     "scripts": {
-        "typecheck": "tsc --noEmit -p tsconfig.json"
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "bundle": "node scripts/bundle.ts"
+    },
+    "dependencies": {
+        "@pixo/core": "workspace:*"
+    },
+    "devDependencies": {
+        "@pixo/fixtures": "workspace:*",
+        "esbuild": "^0.28.2",
+        "yaml": "^2.9.1"
+    },
+    "bin": {
+        "pixo-policy": "./dist/pixo-policy.mjs"
     }
 }

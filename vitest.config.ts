@@ -8,6 +8,8 @@ export default defineConfig({
                 test: {
                     name: 'packages',
                     environment: 'node',
+                    // Тесты на настоящем git (sync, policy) под параллельной нагрузкой бывают медленнее 5 с.
+                    testTimeout: 30_000,
                     include: ['packages/*/tests/**/*.test.ts', 'fixtures/tests/**/*.test.ts'],
                 },
             },

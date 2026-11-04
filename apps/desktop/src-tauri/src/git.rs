@@ -778,6 +778,24 @@ impl Repo {
         }
     }
 
+    /// Пути, которые `main` меняет относительно `origin/main`, — что уйдёт push (policy-check).
+    pub fn outgoing(&self) -> Result<Vec<String>> {
+        let (Some(head), Some(upstream)) = (self.head_oid()?, self.upstream_oid()?) else {
+            return Ok(Vec::new());
+        };
+        let ours = self.repo.find_commit(head)?.tree()?;
+        let theirs = self.repo.find_commit(upstream)?.tree()?;
+        let diff = self.repo.diff_tree_to_tree(Some(&theirs), Some(&ours), None)?;
+        let mut paths: Vec<String> = diff
+            .deltas()
+            .filter_map(|d| d.new_file().path().or_else(|| d.old_file().path()))
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+
     /// Адрес `origin` — по нему ищется проект на хостинге для MR.
     pub fn origin_url(&self) -> Result<String> {
         let remote = self.repo.find_remote(REMOTE)?;

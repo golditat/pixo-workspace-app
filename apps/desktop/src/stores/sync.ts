@@ -6,10 +6,13 @@ import {
     type SyncState,
     syncStatusText,
 } from '@pixo/core';
+import { formatReport, policyHook } from '@pixo/policy';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 
+import { currentIdentity } from '../identity';
+import { proposalBranch,propose } from '../import/propose';
 import { DemoGit, demoScenario } from '../sync/demo-git';
 import { TauriGit } from '../sync/tauri-git';
 import { LAST_SYNC_KEY, loadWorkspaceConfig } from '../sync/workspace-config';
@@ -43,6 +46,25 @@ export const useSyncStore = defineStore('sync', () => {
             git,
             clientVersion: CLIENT_VERSION,
             lastSyncedAt: Number.isFinite(saved) && saved > 0 ? saved : null,
+            hooks: {
+                // Локальный policy-check (M1): запрещённое не уходит, требующее утверждения — MR.
+                beforePush: policyHook({
+                    login: currentIdentity().login,
+                    propose: async ({ files, report }) => {
+                        const login = currentIdentity().login;
+                        const mr = await propose({
+                            branch: proposalBranch('proposal', login),
+                            files,
+                            message: `policy: proposal from ${login}`,
+                            title: `На утверждение: ${files.length} файл(ов) от ${login}`,
+                            description: formatReport(report),
+                        });
+                        return mr.url;
+                    },
+                    onProposal: (url, paths) =>
+                        notify(`Изменение отправлено на утверждение: ${paths.join(', ')} — ${url}`),
+                }),
+            },
             onChange: (next) => {
                 // Новые уведомления добавляются к ещё не закрытым.
                 if (next.notices.length > 0 && next.notices !== state.value?.notices) {
