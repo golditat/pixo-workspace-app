@@ -119,3 +119,34 @@ describe('дерево: крайние случаи', () => {
         expect(tree[1]?.children[0]?.label).toBe('TASK-0001 · TASK-0001');
     });
 });
+
+describe('быстрое чтение заголовков', () => {
+    it.each([
+        ['---\ntitle: Простой   # комментарий\n---\n', 'Простой'],
+        ['---\ntitle: "В кавычках: да"\n---\n', 'В кавычках: да'],
+        ["---\ntitle: 'Одинарные ''кавычки'''\n---\n", "Одинарные 'кавычки'"],
+        ['---\ntitle: |\n  Блоком\n---\n', 'Блоком'],
+        // Битый frontmatter — подпись по имени файла, как при полном разборе.
+        ['---\ntitle: "битая\n---\n# Из H1\n', 'a'],
+        ["---\ntitle: 'без конца\n---\n# Из H1\n", 'a'],
+        ['---\ntitle:\nowner: ivan\n---\n# Из H1\n', 'Из H1'],
+        ['---\ntitle: "123"\n---\n', '123'],
+        ['---\r\ntitle: CRLF\r\n---\r\n', 'CRLF'],
+    ])('%j → %s', (head, label) => {
+        expect(buildTree([{ path: 'docs/a.md', head }])[0]?.children[0]?.label).toBe(label);
+    });
+
+    it('номер задачи: null у черновика, сложное значение — полный разбор', () => {
+        const tree = buildTree([
+            {
+                path: 'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md',
+                head: '---\nid: ~\ntitle: Черновик\n---\n',
+            },
+            { path: 'tasks/TASK-0001.md', head: '---\nid: [TASK-0001]\ntitle: Странная\n---\n' },
+            { path: 'tasks/TASK-0002.md', head: '---\nid: "x\ntitle: битая\n---\n' },
+        ]);
+        expect(tree[1]?.children[0]?.children[0]?.label).toBe('Новая · Черновик');
+        expect(tree[1]?.children[1]?.label).toBe('Новая · Странная');
+        expect(tree[1]?.children[2]?.label).toBe('Новая · TASK-0002');
+    });
+});

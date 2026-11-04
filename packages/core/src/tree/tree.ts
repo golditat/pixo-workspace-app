@@ -1,4 +1,5 @@
 import { docTitle } from '../format/files';
+import { splitMarkdown } from '../format/frontmatter';
 import { parseMarkdown } from '../format/markdown';
 import { detectFileKind } from '../schema/files';
 import { taskLabel } from '../tasks/numbering';
@@ -38,12 +39,52 @@ export const FOLDER_NOTE = 'index.md';
 const COUNTED = new Set(['tasks', 'sprints']);
 const collator = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 
+/** Поля, которые нужны дереву: заголовок и номер. */
+const TREE_FIELDS = new Set(['title', 'id']);
+
+/**
+ * Быстрое чтение `title` и `id` из frontmatter построчно — дереву на 10 000 файлов полный YAML-разбор
+ * каждого файла слишком дорог. `undefined` — значение сложное (блок, список, якорь), нужен полный разбор.
+ */
+function quickScalar(raw: string): string | null | undefined {
+    const value = raw.trim();
+    if (value === '' || value === 'null' || value === '~') return null;
+    if (value.startsWith('"')) {
+        try {
+            const parsed: unknown = JSON.parse(value);
+            return typeof parsed === 'string' ? parsed : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+    if (value.startsWith("'")) {
+        return value.endsWith("'") && value.length > 1
+            ? value.slice(1, -1).replace(/''/g, "'")
+            : undefined;
+    }
+    if (/^[|>[{&*!%@`]/.test(value)) return undefined;
+    return value.replace(/\s+#.*$/, '');
+}
+
 function parse(
     head: string | null | undefined,
 ): { data: Record<string, unknown>; body: string } | null {
     if (!head) return null;
-    const parsed = parseMarkdown(head);
-    return parsed.success ? { data: parsed.file.data, body: parsed.file.body } : null;
+    const parts = splitMarkdown(head);
+    if (parts.yaml === null) return { data: {}, body: parts.body };
+    const data: Record<string, unknown> = {};
+    for (const line of parts.yaml.split(/\r?\n/)) {
+        const match = /^([A-Za-z_][\w-]*):(.*)$/.exec(line);
+        if (!match || !TREE_FIELDS.has(match[1] ?? '')) continue;
+        const value = quickScalar(match[2] ?? '');
+        if (value === undefined) {
+            // Сложное значение — полный разбор, как раньше.
+            const parsed = parseMarkdown(head);
+            return parsed.success ? { data: parsed.file.data, body: parsed.file.body } : null;
+        }
+        data[match[1] ?? ''] = value;
+    }
+    return { data, body: parts.body };
 }
 
 function fileLabel(path: string, head: string | null | undefined): string {
