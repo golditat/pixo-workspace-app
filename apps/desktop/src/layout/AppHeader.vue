@@ -14,6 +14,7 @@ const {
     syncTone = 'ok',
     syncing = false,
     syncDisabled = false,
+    conflict = false,
 } = defineProps<{
     // Путь к открытому документу: последний элемент — сам документ.
     breadcrumbs?: string[];
@@ -24,6 +25,8 @@ const {
     syncTone?: SyncTone;
     syncing?: boolean;
     syncDisabled?: boolean;
+    // Есть конфликт — показать кнопку «Решить».
+    conflict?: boolean;
 }>();
 
 const statusIcon = computed(
@@ -32,7 +35,7 @@ const statusIcon = computed(
 
 const query = defineModel<string>('query', { default: '' });
 
-const emit = defineEmits<{ sync: [] }>();
+const emit = defineEmits<{ sync: []; resolve: [] }>();
 
 const search = useTemplateRef<InstanceType<typeof PxInput>>('search');
 
@@ -109,6 +112,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
             />
             {{ syncStatus }}
         </span>
+        <PxButton
+            v-if="conflict"
+            size="sm"
+            @click="emit('resolve')"
+        >
+            Решить
+        </PxButton>
         <PxButton
             variant="secondary"
             size="sm"

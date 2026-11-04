@@ -93,13 +93,48 @@ describe('цикл синхронизации на настоящем git (works
         edit(a, 'tasks/TASK-0147.md', 'status: todo', 'status: in-progress');
         edit(b, 'tasks/TASK-0147.md', 'status: todo', 'status: done');
         await runSync(a, options);
-        expect(await runSync(b, options)).toEqual({
-            kind: 'conflict',
-            commits: 1,
-            paths: ['tasks/TASK-0147.md'],
-        });
+        const result = await runSync(b, options);
+        expect(result).toMatchObject({ kind: 'conflict', commits: 1 });
+        expect(result.kind === 'conflict' && result.files).toEqual([
+            {
+                path: 'tasks/TASK-0147.md',
+                status: 'conflict',
+                fields: [{ path: 'status', base: 'todo', ours: 'done', theirs: 'in-progress' }],
+                body: [],
+                whole: null,
+            },
+        ]);
         expect(read(b, 'tasks/TASK-0147.md')).toContain('status: done');
         expect(await b.status()).toMatchObject({ changed: 0, ahead: 1 });
+
+        // Человек выбрал «ихнее» — синхронизация проходит, в main одна версия.
+        const resolved = await runSync(b, {
+            ...options,
+            choices: { 'tasks/TASK-0147.md': { fields: { status: 'theirs' } } },
+        });
+        // Наш коммит после выбора «их» пустой — rebase его отбрасывает, отправлять нечего.
+        expect(resolved).toEqual({ kind: 'synced', commits: 0, pushed: false });
+        expect(await b.status()).toEqual({ changed: 0, ahead: 0, behind: 0 });
+        expect(read(b, 'tasks/TASK-0147.md')).toContain('status: in-progress');
+        expect(b.git('status', '--porcelain')).toBe('');
+    });
+
+    /** Критерий M1 (P-08): соседние поля одной задачи с двух клиентов — оба в main, без диалога. */
+    it('M1: два клиента меняют разные поля одной задачи — без диалога', async () => {
+        const { a, b } = world();
+        edit(a, 'tasks/TASK-0147.md', 'status: todo', 'status: in-progress');
+        edit(b, 'tasks/TASK-0147.md', 'assignee: alexey-k', 'assignee: maria-smirnova');
+        edit(b, 'tasks/TASK-0147.md', 'Если заказчик', 'Если заказчик сам');
+        expect(await runSync(a, options)).toMatchObject({ kind: 'synced', pushed: true });
+        expect(await runSync(b, options)).toEqual({ kind: 'synced', commits: 1, pushed: true });
+        expect(await runSync(a, options)).toMatchObject({ kind: 'synced' });
+        for (const git of [a, b]) {
+            const text = read(git, 'tasks/TASK-0147.md');
+            expect(text).toContain('status: in-progress');
+            expect(text).toContain('assignee: maria-smirnova');
+            expect(text).toContain('Если заказчик сам');
+        }
+        expect(read(a, 'tasks/TASK-0147.md')).toBe(read(b, 'tasks/TASK-0147.md'));
     });
 
     it('нет сети — изменения в локальных коммитах, при появлении сети уходят', async () => {

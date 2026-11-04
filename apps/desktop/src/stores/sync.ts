@@ -1,4 +1,10 @@
-import { type GitPort, SyncController, type SyncState, syncStatusText } from '@pixo/core';
+import {
+    type FileChoices,
+    type GitPort,
+    SyncController,
+    type SyncState,
+    syncStatusText,
+} from '@pixo/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
@@ -60,6 +66,14 @@ export const useSyncStore = defineStore('sync', () => {
         now.value = Date.now();
     }
 
+    const conflicts = computed(() => state.value?.conflicts ?? []);
+
+    /** Решить конфликты и сразу синхронизировать. */
+    async function resolve(choices: Record<string, FileChoices>): Promise<void> {
+        await controller.value?.resolve(choices);
+        now.value = Date.now();
+    }
+
     function noteEdit(): void {
         controller.value?.noteEdit();
     }
@@ -68,5 +82,17 @@ export const useSyncStore = defineStore('sync', () => {
         controller.value?.setAutoSync(enabled);
     }
 
-    return { state, connected, pending, syncing, text, start, sync, noteEdit, setAutoSync };
+    return {
+        state,
+        connected,
+        pending,
+        syncing,
+        text,
+        conflicts,
+        start,
+        sync,
+        resolve,
+        noteEdit,
+        setAutoSync,
+    };
 });

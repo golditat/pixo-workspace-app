@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::auth::{self, DeviceCode, DeviceFlow, GitCredentials, HostKind, Provider};
 use crate::error::{Error, Result};
-use crate::git::{Author, ChangedFile, PushOutcome, RebaseOutcome, Repo, Status};
+use crate::git::{Author, ChangedFile, PushOutcome, RebaseOutcome, Repo, Resolutions, Revision, Status};
 use crate::keychain::TokenStore;
 
 /// Состояние приложения: хранилище токенов и начатые входы.
@@ -161,12 +161,23 @@ pub async fn repo_commit(
 }
 
 #[tauri::command]
-pub async fn repo_rebase(path: PathBuf, author_name: String, author_email: String) -> Result<RebaseOutcome> {
+pub async fn repo_rebase(
+    path: PathBuf,
+    author_name: String,
+    author_email: String,
+    resolutions: Option<Resolutions>,
+) -> Result<RebaseOutcome> {
     let author = Author {
         name: author_name,
         email: author_email,
     };
-    blocking(move || Repo::open(&path)?.rebase_onto_upstream(&author)).await
+    let resolutions = resolutions.unwrap_or_default();
+    blocking(move || Repo::open(&path)?.rebase_with_resolutions(&author, &resolutions)).await
+}
+
+#[tauri::command]
+pub async fn repo_read_at(path: PathBuf, revision: Revision, file: String) -> Result<Option<String>> {
+    blocking(move || Repo::open(&path)?.read_at(revision, &file)).await
 }
 
 #[tauri::command]

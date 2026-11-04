@@ -124,3 +124,33 @@ test.describe('синхронизация (демо-git в браузере)', (
         await expect(header.getByLabel('Изменений к отправке: 2')).toBeVisible();
     });
 });
+
+test('конфликт: диалог «ваше / их», решение и синхронизация', async ({ page }) => {
+    await page.goto('/?sync=conflict');
+    const header = page.getByRole('banner');
+    await header.getByRole('button', { name: /Синхронизировать/ }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Конфликт синхронизации' });
+    await expect(dialog).toBeVisible();
+    await expect(header.getByRole('status')).toHaveText('Конфликт в 1 файле — нужно решение');
+    await expect(dialog.getByRole('button', { name: 'Осталось решить: 2' })).toBeDisabled();
+
+    await dialog.getByRole('group', { name: 'Статус' }).getByLabel(/Их/).check();
+    await dialog.getByRole('group', { name: 'Фрагмент текста 1' }).getByLabel(/Ваше/).check();
+    await dialog.getByRole('button', { name: 'Применить и синхронизировать' }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(header.getByRole('status')).toHaveText('Синхронизировано только что');
+    await expect(header.getByRole('button', { name: 'Решить' })).toHaveCount(0);
+});
+
+test('конфликт можно отложить и вернуться к нему', async ({ page }) => {
+    await page.goto('/?sync=conflict');
+    const header = page.getByRole('banner');
+    await header.getByRole('button', { name: /Синхронизировать/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Конфликт синхронизации' });
+    await dialog.getByRole('button', { name: 'Отложить' }).click();
+    await expect(dialog).toBeHidden();
+    await header.getByRole('button', { name: 'Решить' }).click();
+    await expect(dialog).toBeVisible();
+});

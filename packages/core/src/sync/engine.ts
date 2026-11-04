@@ -1,3 +1,4 @@
+import { type FileChoices, mergeFile, type MergeOutcome } from '../merge/file';
 import { commitMessage, describeChange } from './message';
 
 export type ChangeState = 'added' | 'modified' | 'deleted';
@@ -25,6 +26,15 @@ export type RebaseResult =
 
 export type PushResult = { kind: 'pushed' } | { kind: 'rejected'; reason: string };
 
+/** Версия файла: общий предок, локальная ветка или `origin/main`. */
+export type Revision = 'base' | 'ours' | 'theirs';
+
+/** Готовое содержимое файлов для rebase: путь → текст, `null` — удалить. */
+export type Resolutions = Record<string, string | null>;
+
+/** Конфликт, который нужно решить человеку. */
+export type FileConflict = Extract<MergeOutcome, { status: 'conflict' }>;
+
 /** Нет сети: fetch или push не достучались до хостинга. */
 export class OfflineError extends Error {
     constructor(message = 'Нет сети') {
@@ -43,11 +53,14 @@ export interface GitPort {
     readHead(path: string): Promise<string | null>;
     /** Файл в рабочей копии; `null` — его нет. */
     readWork(path: string): Promise<string | null>;
+    /** Файл в общем предке, на локальной ветке или в `origin/main`; `null` — его там нет. */
+    readAt(revision: Revision, path: string): Promise<string | null>;
     /** Коммит только этих путей (включая удаления). */
     commit(paths: string[], message: string): Promise<void>;
     status(): Promise<RepoStatus>;
     fetch(): Promise<void>;
-    rebase(): Promise<RebaseResult>;
+    /** Rebase на `origin/main`; конфликт в файле из `resolutions` решается готовым текстом. */
+    rebase(resolutions?: Resolutions): Promise<RebaseResult>;
     push(): Promise<PushResult>;
 }
 
@@ -63,6 +76,8 @@ export interface SyncHooks {
 
 export interface SyncOptions {
     clientVersion: string;
+    /** Решения человека по конфликтам прошлой синхронизации: путь → выбор. */
+    choices?: Record<string, FileChoices>;
     hooks?: SyncHooks;
     /** Сколько раз пробовать push при non-fast-forward; по умолчанию 3 (M1). */
     maxPushAttempts?: number;
@@ -71,7 +86,7 @@ export interface SyncOptions {
 export type SyncResult =
     | { kind: 'synced'; commits: number; pushed: boolean }
     | { kind: 'offline'; commits: number }
-    | { kind: 'conflict'; commits: number; paths: string[] }
+    | { kind: 'conflict'; commits: number; files: FileConflict[] }
     | { kind: 'rejected'; commits: number; reason: string };
 
 /** Коммитит все изменения: один коммит на файл, сообщение — по операции. Возвращает число коммитов. */
@@ -104,8 +119,8 @@ export async function runSync(git: GitPort, options: SyncOptions): Promise<SyncR
             if (error instanceof OfflineError) return { kind: 'offline', commits };
             throw error;
         }
-        const rebase = await git.rebase();
-        if (rebase.kind === 'conflict') return { kind: 'conflict', commits, paths: rebase.paths };
+        const rebase = await rebaseWithMerge(git, options.choices ?? {});
+        if (rebase.kind === 'conflict') return { kind: 'conflict', commits, files: rebase.files };
         await options.hooks?.afterRebase?.(git);
         const blocked = (await options.hooks?.beforePush?.(git)) ?? null;
         if (blocked !== null) return { kind: 'rejected', commits, reason: blocked };
@@ -123,4 +138,49 @@ export async function runSync(git: GitPort, options: SyncOptions): Promise<SyncR
         lastReason = push.reason;
     }
     return { kind: 'rejected', commits, reason: lastReason };
+}
+
+/** Сколько раз подряд rebase может упереться в новые конфликтующие файлы. */
+const MAX_MERGE_ROUNDS = 5;
+
+/**
+ * Rebase с попольным слиянием (M1): конфликтующие файлы сливаются по полям и абзацам;
+ * если всё слилось само (или по решениям человека) — rebase повторяется с готовым текстом.
+ */
+export async function rebaseWithMerge(
+    git: GitPort,
+    choices: Readonly<Record<string, FileChoices>>,
+): Promise<
+    Exclude<RebaseResult, { kind: 'conflict' }> | { kind: 'conflict'; files: FileConflict[] }
+> {
+    const resolutions: Resolutions = {};
+    let result = await git.rebase();
+    for (let round = 0; result.kind === 'conflict' && round < MAX_MERGE_ROUNDS; round += 1) {
+        const pending: FileConflict[] = [];
+        for (const path of result.paths) {
+            const [base, ours, theirs] = await Promise.all([
+                git.readAt('base', path),
+                git.readAt('ours', path),
+                git.readAt('theirs', path),
+            ]);
+            const outcome = mergeFile(path, base, ours, theirs, choices[path]);
+            if (outcome.status === 'clean') resolutions[path] = outcome.text;
+            else pending.push(outcome);
+        }
+        if (pending.length > 0) return { kind: 'conflict', files: pending };
+        result = await git.rebase(resolutions);
+    }
+    if (result.kind === 'conflict') {
+        return {
+            kind: 'conflict',
+            files: result.paths.map((path) => ({
+                path,
+                status: 'conflict',
+                fields: [],
+                body: [],
+                whole: null,
+            })),
+        };
+    }
+    return result;
 }
