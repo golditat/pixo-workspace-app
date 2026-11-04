@@ -232,5 +232,40 @@ export function demoWorkspace(): MemoryWorkspace {
     const files = Object.fromEntries(
         Object.entries(modules).map(([path, text]) => [path.slice(prefix.length), text]),
     );
+    // `?tasks=1000` — ещё столько выдуманных задач в активном спринте: замер доски (M3, НФТ).
+    const extra = Number(new URLSearchParams(window.location.search).get('tasks') ?? 0);
+    Object.assign(files, syntheticTasks(Math.min(Math.max(extra, 0), 5000)));
     return new MemoryWorkspace(files);
+}
+
+const SYNTHETIC_STATUSES = ['todo', 'in-progress', 'in-review', 'done'];
+
+/** Задачи для замеров: номера с 5000, чтобы не пересекаться с демо. */
+export function syntheticTasks(count: number): Record<string, string> {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < count; i += 1) {
+        const id = `TASK-${5000 + i}`;
+        files[`tasks/${id}.md`] = [
+            '---',
+            `id: ${id}`,
+            `title: Задача для замера ${i + 1}`,
+            'type: feature',
+            `status: ${SYNTHETIC_STATUSES[i % SYNTHETIC_STATUSES.length]}`,
+            'assignee: ivan-petrov',
+            'sprint: 2026-S22',
+            `estimate: ${(i % 5) + 1}`,
+            'score:',
+            `  reach: ${(i * 37) % 500}`,
+            '  impact: 1',
+            '  confidence: 0.8',
+            '  effort: 2',
+            'created: 2026-10-20T09:00:00Z',
+            'updated: 2026-10-20T09:00:00Z',
+            'created_by: ivan-petrov',
+            '---',
+            'Описание со ссылкой на [[sbp-spec]].',
+            '',
+        ].join('\n');
+    }
+    return files;
 }

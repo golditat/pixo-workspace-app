@@ -5,6 +5,7 @@ export * from './format';
 export * from './links';
 export * from './merge';
 export * from './notify';
+export * from './priority';
 export * from './schema';
 export * from './sync';
 export * from './tasks';

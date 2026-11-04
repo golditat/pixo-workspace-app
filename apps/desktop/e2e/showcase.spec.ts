@@ -88,6 +88,10 @@ test.describe('приложение', () => {
             'aria-current',
             'page',
         );
+        // «Задачи» — доска, без дерева файлов.
+        await expect(page.getByRole('heading', { level: 1, name: 'Задачи' })).toBeVisible();
+        await expect(page.getByRole('tree', { name: 'Файлы пространства' })).toHaveCount(0);
+        await rail.getByRole('button', { name: 'Документы' }).click();
         await expect(page.getByText('Выберите документ')).toBeVisible();
     });
 
