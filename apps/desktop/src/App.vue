@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SlashCommand, TreeNode } from '@pixo/core';
+import { plural, type SlashCommand, type TreeNode } from '@pixo/core';
 import { FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
@@ -30,6 +30,8 @@ onMounted(async () => {
         sync.noteEdit();
         void sync.refresh();
     };
+    // Переименование со ссылками, удаление папки — одним коммитом.
+    workspace.onGroup = (group) => sync.group(group);
     await workspace.load();
 });
 
@@ -96,6 +98,17 @@ async function runCommand(
         sync.notify('Артефакты появятся вместе с песочницей — следующими задачами плана');
     }
 }
+
+watch(
+    () => workspace.lastRewrite,
+    (rewrite) => {
+        if (rewrite && rewrite.links > 0) {
+            sync.notify(
+                `Ссылки обновлены: ${rewrite.links} в ${rewrite.files} ${plural(rewrite.files, 'файле', 'файлах', 'файлах')}`,
+            );
+        }
+    },
+);
 
 // Конфликт после синхронизации — сразу диалог; «Отложить» закрывает, «Решить» в шапке открывает снова.
 const conflictOpen = ref(false);

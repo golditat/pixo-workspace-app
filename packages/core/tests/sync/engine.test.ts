@@ -263,3 +263,39 @@ describe('нумерация черновиков в цикле', () => {
         expect(await numberDrafts(git, '0.1.0')).toEqual([]);
     });
 });
+
+describe('группы коммитов', () => {
+    it('переименование со ссылками — один коммит, остальное — по файлу', async () => {
+        const git = new FakeGit({ 'docs/old.md': 'a', 'docs/x.md': '[[old]]', 'docs/y.md': 'y' });
+        git.work.delete('docs/old.md');
+        git.work.set('docs/new.md', 'a');
+        git.work.set('docs/x.md', '[[new]]');
+        git.work.set('docs/y.md', 'y2');
+        const commits = await commitPending(git, '0.1.0', [
+            {
+                paths: ['docs/old.md', 'docs/new.md', 'docs/x.md', 'docs/нет.md'],
+                summary: 'docs: rename old → new',
+            },
+            { paths: ['docs/пусто.md'], summary: 'ничего' },
+        ]);
+        expect(commits).toBe(2);
+        expect(git.commits).toEqual([
+            {
+                paths: ['docs/new.md', 'docs/old.md', 'docs/x.md'],
+                message: 'docs: rename old → new\n\nWorkspace-Client: desktop/0.1.0',
+            },
+            { paths: ['docs/y.md'], message: 'docs: edit y\n\nWorkspace-Client: desktop/0.1.0' },
+        ]);
+    });
+
+    it('группы через цикл синхронизации', async () => {
+        const git = new FakeGit({ 'docs/a.md': 'a' });
+        git.work.set('docs/a.md', 'b');
+        const result = await runSync(git, {
+            ...options,
+            groups: [{ paths: ['docs/a.md'], summary: 'группа' }],
+        });
+        expect(result).toMatchObject({ kind: 'synced', commits: 1 });
+        expect(git.commits[0]?.message).toBe('группа\n\nWorkspace-Client: desktop/0.1.0');
+    });
+});

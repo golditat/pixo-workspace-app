@@ -34,6 +34,7 @@ pub fn run() {
             commands::repo_list,
             commands::repo_write_work,
             commands::repo_snapshot,
+            commands::repo_read_many,
             commands::repo_move,
             commands::repo_remove,
         ])

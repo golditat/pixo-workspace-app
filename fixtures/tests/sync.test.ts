@@ -2,10 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createDraftTask, runSync } from '@pixo/core';
+import { createDraftTask, describeMove, planLinkRewrite, planMove, runSync } from '@pixo/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { CliGit, createDemoRepo } from '../src';
+import { checkWorkspace, CliGit, createDemoRepo, readWorkspace } from '../src';
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -283,5 +283,70 @@ describe('номера задач и офлайн-черновики (P-09)', ()
         expect(await a.list('tasks/_drafts')).toEqual([
             'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md',
         ]);
+    });
+});
+
+describe('перепись ссылок при переименовании (P-12)', () => {
+    it('критерий: документ с 40 входящими ссылками — переименование = 1 коммит, 0 битых', async () => {
+        const { a } = world();
+        // 40 заметок со ссылками на «СБП — спецификацию» в разных видах.
+        const styles = [
+            '[[sbp-spec]]',
+            '[[sbp-spec#Поток выплаты]]',
+            '[[sbp-spec|спека]]',
+            '[[payouts/sbp-spec]]',
+            '![[sbp-spec]]',
+        ];
+        for (let i = 0; i < 40; i += 1) {
+            await a.writeWork(
+                `docs/notes/note-${String(i).padStart(2, '0')}.md`,
+                `# Заметка ${i}\n\nСм. ${styles[i % styles.length]}.\n`,
+            );
+        }
+        await runSync(a, options);
+        const before = Number(a.git('rev-list', '--count', 'HEAD'));
+
+        // Переименование, как его делает приложение: перенос, перепись ссылок, одна группа.
+        const files = new Map<string, string>();
+        for (const path of await a.list(''))
+            if (path.endsWith('.md')) files.set(path, (await a.readWork(path)) ?? '');
+        const from = 'docs/payouts/sbp-spec.md';
+        const to = 'docs/payouts/vyplaty-po-sbp.md';
+        const moves = planMove(from, to, await a.list(''));
+        const rewrite = planLinkRewrite(moves, files, await a.list(''));
+        await a.writeWork(to, files.get(from) ?? '');
+        await a.writeWork(from, null);
+        for (const [path, text] of rewrite.texts) await a.writeWork(path, text);
+        const result = await runSync(a, {
+            ...options,
+            groups: [
+                {
+                    paths: [...moves.flat(), ...rewrite.texts.keys()],
+                    summary: describeMove(from, to),
+                },
+            ],
+        });
+
+        expect(result).toMatchObject({ kind: 'synced', commits: 1, pushed: true });
+        expect(Number(a.git('rev-list', '--count', 'HEAD')) - before).toBe(1);
+        expect(a.git('log', '-1', '--format=%s')).toBe(
+            'docs: rename payouts/sbp-spec → payouts/vyplaty-po-sbp',
+        );
+        // 40 заметок + документы и задачи демо со ссылками на спецификацию.
+        expect(rewrite.texts.size).toBeGreaterThanOrEqual(40);
+        const changed = a
+            .git('show', '--no-renames', '--name-only', '--format=', 'HEAD')
+            .split('\n')
+            .filter(Boolean);
+        expect(changed).toEqual(
+            expect.arrayContaining([from, to, 'docs/notes/note-00.md', 'docs/notes/note-39.md']),
+        );
+
+        const after = readWorkspace(a.dir);
+        expect(checkWorkspace(after).filter((issue) => issue.message.includes('ссылка'))).toEqual(
+            [],
+        );
+        expect(read(a, 'docs/notes/note-01.md')).toContain('[[vyplaty-po-sbp#Поток выплаты]]');
+        expect(read(a, 'docs/notes/note-03.md')).toContain('[[payouts/vyplaty-po-sbp]]');
     });
 });

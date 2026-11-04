@@ -254,6 +254,63 @@ describe('store пространства: редактор', () => {
     });
 });
 
+describe('store пространства: ссылки при переименовании', () => {
+    it('переименование документа переписывает ссылки и отдаёт одну группу на коммит', async () => {
+        const { store, port } = await setup();
+        const groups: { paths: string[]; summary: string }[] = [];
+        store.onGroup = (g) => groups.push(g);
+        expect(store.graph.backlinks('docs/payouts/sbp-spec.md').map((b) => b.source)).toEqual([
+            'docs/glossary.md',
+            'tasks/TASK-0142.md',
+        ]);
+        store.select('docs/payouts/sbp-spec.md');
+        const doc = store.trail.at(-1);
+        if (!doc) throw new Error('нет узла');
+        const to = await store.rename(doc, 'Выплаты по СБП');
+        expect(await port.read('docs/glossary.md')).toBe(
+            '---\ntitle: Словарь\n---\nСм. [[vyplaty-po-sbp]] и [[vyplaty-po-sbp#Поток]].\n',
+        );
+        expect(await port.read('tasks/TASK-0142.md')).toContain('Детали — [[vyplaty-po-sbp]].');
+        expect(store.lastRewrite).toEqual({ links: 3, files: 2 });
+        expect(groups).toEqual([
+            {
+                paths: ['docs/payouts/sbp-spec.md', to, 'docs/glossary.md', 'tasks/TASK-0142.md'],
+                summary: 'docs: rename payouts/sbp-spec → payouts/vyplaty-po-sbp',
+            },
+        ]);
+        expect(store.graph.broken()).toEqual([]);
+        expect(store.graph.backlinks(to)).toHaveLength(2);
+    });
+
+    it('перенос папки — ссылки на файлы внутри обновлены, удаление папки — одной группой', async () => {
+        const { store, port } = await setup();
+        const groups: { paths: string[]; summary: string }[] = [];
+        store.onGroup = (g) => groups.push(g);
+        await port.write('docs/glossary.md', 'См. [[payouts/sbp-spec]].\n');
+        await store.load();
+        await store.createFolder('docs', 'Архив');
+        groups.length = 0;
+        expect(await store.move('docs/payouts', 'docs/arhiv')).toBe('docs/arhiv/payouts');
+        expect(await port.read('docs/glossary.md')).toBe('См. [[arhiv/payouts/sbp-spec]].\n');
+        expect(groups[0]?.summary).toBe('docs: move payouts → arhiv/payouts');
+
+        await store.remove('docs/arhiv');
+        expect(groups.at(-1)?.summary).toBe('docs: delete arhiv');
+        expect(groups.at(-1)?.paths).toEqual(
+            expect.arrayContaining(['docs/arhiv/index.md', 'docs/arhiv/payouts/sbp-spec.md']),
+        );
+    });
+
+    it('сохранение обновляет граф', async () => {
+        const { store } = await setup();
+        await store.save('docs/glossary.md', 'Без ссылок.\n');
+        expect(store.graph.backlinks('docs/payouts/sbp-spec.md').map((b) => b.source)).toEqual([
+            'tasks/TASK-0142.md',
+        ]);
+        expect((await store.impactOf('docs/payouts/sbp-spec.md')).links).toBe(1);
+    });
+});
+
 describe('откуда берутся файлы', () => {
     it('в браузере — workspace-demo из fixtures', async () => {
         const port = createWorkspace();
@@ -284,6 +341,8 @@ describe('откуда берутся файлы', () => {
         await port.write('a.md', 'x');
         await port.move('a.md', 'b.md');
         await port.remove('b.md');
+        tauri.invoke.mockResolvedValueOnce({ 'a.md': 'текст', 'нет.md': null });
+        expect(await port.readMany(['a.md', 'нет.md'])).toEqual(new Map([['a.md', 'текст']]));
         const path = '/Users/demo/pixo-workspace';
         expect(tauri.invoke.mock.calls).toEqual([
             ['repo_snapshot', { path }],
@@ -291,6 +350,7 @@ describe('откуда берутся файлы', () => {
             ['repo_write_work', { path, file: 'a.md', text: 'x' }],
             ['repo_move', { path, from: 'a.md', to: 'b.md' }],
             ['repo_remove', { path, file: 'b.md' }],
+            ['repo_read_many', { path, files: ['a.md', 'нет.md'] }],
         ]);
     });
 

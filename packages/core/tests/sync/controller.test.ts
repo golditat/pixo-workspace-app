@@ -270,3 +270,27 @@ describe('уведомления о номерах', () => {
         expect(syncNotices([], [])).toEqual([]);
     });
 });
+
+describe('группы в контроллере', () => {
+    it('группа коммитится одним коммитом по бездействию и при синхронизации, затем забывается', async () => {
+        const { git, clock, controller } = setup({ 'docs/a.md': 'a', 'docs/b.md': 'b' });
+        git.work.set('docs/a.md', 'a2');
+        git.work.set('docs/b.md', 'b2');
+        controller.group({ paths: ['docs/a.md', 'docs/b.md'], summary: 'docs: rename' });
+        await clock.advance(IDLE_COMMIT_MS);
+        expect(git.commits.map((c) => c.message.split('\n')[0])).toEqual(['docs: rename']);
+
+        git.work.set('docs/a.md', 'a3');
+        git.work.set('docs/b.md', 'b3');
+        controller.group({ paths: ['docs/a.md', 'docs/b.md'], summary: 'вторая' });
+        await controller.sync();
+        expect(git.commits.map((c) => c.message.split('\n')[0])).toEqual([
+            'docs: rename',
+            'вторая',
+        ]);
+
+        git.work.set('docs/a.md', 'a4');
+        await controller.sync();
+        expect(git.commits.at(-1)?.message.split('\n')[0]).toBe('docs: edit a');
+    });
+});

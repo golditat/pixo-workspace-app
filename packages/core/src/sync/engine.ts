@@ -85,6 +85,8 @@ export interface SyncHooks {
 
 export interface SyncOptions {
     clientVersion: string;
+    /** Операции из нескольких файлов, которые надо закоммитить одним коммитом. */
+    groups?: readonly CommitGroup[];
     /** Решения человека по конфликтам прошлой синхронизации: путь → выбор. */
     choices?: Record<string, FileChoices>;
     hooks?: SyncHooks;
@@ -105,17 +107,43 @@ export type SyncResult =
     | { kind: 'rejected'; commits: number; reason: string };
 
 /** Коммитит все изменения: один коммит на файл, сообщение — по операции. Возвращает число коммитов. */
-export async function commitPending(git: GitPort, clientVersion: string): Promise<number> {
-    const changes = (await git.changes()).sort((a, b) =>
+/**
+ * Логическая операция из нескольких файлов — один коммит (M1): переименование вместе с переписанными
+ * ссылками, удаление папки. `summary` — первая строка сообщения.
+ */
+export interface CommitGroup {
+    paths: string[];
+    summary: string;
+}
+
+export async function commitPending(
+    git: GitPort,
+    clientVersion: string,
+    groups: readonly CommitGroup[] = [],
+): Promise<number> {
+    let changes = (await git.changes()).sort((a, b) =>
         a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
     );
+    let commits = 0;
+    for (const group of groups) {
+        const wanted = new Set(group.paths);
+        const inGroup = changes.filter((change) => wanted.has(change.path));
+        if (inGroup.length === 0) continue;
+        await git.commit(
+            inGroup.map((change) => change.path),
+            commitMessage(group.summary, clientVersion),
+        );
+        commits += 1;
+        changes = changes.filter((change) => !wanted.has(change.path));
+    }
     for (const change of changes) {
         const before = change.state === 'added' ? null : await git.readHead(change.path);
         const after = change.state === 'deleted' ? null : await git.readWork(change.path);
         const summary = describeChange({ path: change.path, before, after });
         await git.commit([change.path], commitMessage(summary, clientVersion));
+        commits += 1;
     }
-    return changes.length;
+    return commits;
 }
 
 /**
@@ -124,7 +152,7 @@ export async function commitPending(git: GitPort, clientVersion: string): Promis
  * Без сети изменения остаются в локальных коммитах.
  */
 export async function runSync(git: GitPort, options: SyncOptions): Promise<SyncResult> {
-    const commits = await commitPending(git, options.clientVersion);
+    const commits = await commitPending(git, options.clientVersion, options.groups);
     const attempts = options.maxPushAttempts ?? 3;
     let lastReason = 'non-fast-forward';
     // Номера, выданные на прошлой попытке: если на этой выйдут другие — человеку уведомление.
