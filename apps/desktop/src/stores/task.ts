@@ -1,0 +1,218 @@
+import {
+    activityTime,
+    buildActivity,
+    createComment,
+    dayMonth,
+    daysLeft,
+    parseComment,
+    parseMarkdown,
+    setTaskStatus,
+    statusInfo,
+    statusSteps,
+    taskCard,
+    type TaskChange,
+    taskChanges,
+    taskLabel,
+    toggleCriterion,
+    workspaceTransitions,
+} from '@pixo/core';
+import { defineStore } from 'pinia';
+import { computed, ref, shallowRef, watch } from 'vue';
+
+import type { ActivityView } from '../tasks/types';
+import { useWorkspaceStore } from './workspace';
+
+/** Сколько записей истории задачи читаем для ленты. */
+const HISTORY_LIMIT = 50;
+
+/** Карточка открытой задачи (экран 3): данные из файла, комментарии, история, действия. */
+export const useTaskStore = defineStore('task', () => {
+    const workspace = useWorkspaceStore();
+    const now = ref(Date.now());
+
+    const path = computed(() => {
+        const selected = workspace.selected;
+        return selected && /^tasks\/[^/]+\.md$/.test(selected) ? selected : null;
+    });
+    const card = computed(() =>
+        path.value && workspace.openText !== null ? taskCard(workspace.openText) : null,
+    );
+    /** Каталог комментариев: по id, черновик без id — по имени файла. */
+    const target = computed(() =>
+        path.value ? (card.value?.id ?? path.value.slice('tasks/'.length, -3)) : null,
+    );
+
+    const transitions = shallowRef<Record<string, string[]>>({});
+    watch(
+        () => workspace.port,
+        async (port) => {
+            transitions.value = workspaceTransitions(
+                port ? await port.read('workspace.yml') : null,
+            );
+        },
+        { immediate: true },
+    );
+
+    const steps = computed(() =>
+        card.value ? statusSteps(card.value.status, workspace.statuses, transitions.value) : [],
+    );
+    const status = computed(() => statusInfo(card.value?.status, workspace.statuses));
+
+    const criteria = computed(() => {
+        const list = card.value?.criteria ?? [];
+        return { done: list.filter((c) => c.done).length, total: list.length };
+    });
+
+    /** Конец спринта задачи из `sprints/<имя>.md`. */
+    const sprintDaysLeft = computed(() => {
+        const sprint = card.value?.sprint;
+        if (!sprint) return null;
+        const parsed = parseMarkdown(workspace.texts.get(`sprints/${sprint}.md`) ?? '');
+        const end = parsed.success ? parsed.file.data.end : undefined;
+        return typeof end === 'string' ? daysLeft(end, now.value) : null;
+    });
+
+    const due = computed(() => (card.value?.due ? `до ${dayMonth(card.value.due)}` : null));
+
+    /** Документы задачи: ссылки `[[…]]`, у которых есть файл. */
+    const documents = computed(() =>
+        (card.value?.links ?? []).flatMap((link) => {
+            const file = workspace.graph.resolver.resolve(link);
+            return file ? [{ target: link, path: file, label: workspace.labelOf(file) }] : [];
+        }),
+    );
+
+    /** Подпись цели ссылки в описании: название документа или сама цель. */
+    function linkLabel(link: string): string {
+        const file = workspace.graph.resolver.resolve(link);
+        return file ? workspace.labelOf(file) : link;
+    }
+
+    function taskInfo(id: string) {
+        const file = workspace.graph.resolver.resolve(id);
+        const parsed = parseMarkdown(file ? (workspace.texts.get(file) ?? '') : '');
+        const data = parsed.success ? parsed.file.data : {};
+        return {
+            id,
+            path: file,
+            title: typeof data.title === 'string' ? data.title : '',
+            status: statusInfo(data.status, workspace.statuses),
+        };
+    }
+
+    const blockers = computed(() => (card.value?.blockedBy ?? []).map(taskInfo));
+    /** Эпик — задача с таким id или просто `EPIC-…`. */
+    const epic = computed(() => {
+        const id = card.value?.epic;
+        if (!id) return null;
+        const info = taskInfo(id);
+        return info.title ? `${id} · ${info.title}` : id;
+    });
+
+    const comments = computed(() => {
+        const prefix = target.value ? `comments/${target.value}/` : null;
+        if (!prefix) return [];
+        return [...workspace.texts]
+            .filter(([file]) => file.startsWith(prefix) && file.endsWith('.md'))
+            .map(([file, text]) => parseComment(file, text));
+    });
+
+    const changes = shallowRef<TaskChange[]>([]);
+    watch(
+        () => workspace.history,
+        async (history) => {
+            const port = workspace.port;
+            const file = path.value;
+            if (!port || !file) {
+                changes.value = [];
+                return;
+            }
+            const versions = await Promise.all(
+                history.map(async (entry) => ({
+                    commit: entry.commit,
+                    time: entry.time * 1000,
+                    author: workspace.historyAuthor(entry),
+                    agent: entry.agent,
+                    text: await port.readAtCommit(entry.commit, entry.path),
+                })),
+            );
+            // История обрезана — у самой старой записи нет предыдущей, «создал задачу» неверно.
+            const list = taskChanges(versions, workspace.statuses);
+            changes.value = history.length >= HISTORY_LIMIT ? list.slice(0, -1) : list;
+        },
+        { immediate: true },
+    );
+
+    function authorName(author: string): { name: string; agent: boolean } {
+        if (author.startsWith('agent:')) {
+            const agent = author.slice('agent:'.length);
+            return { name: workspace.agentNames[agent] ?? `Агент ${agent}`, agent: true };
+        }
+        return { name: author || 'Без автора', agent: false };
+    }
+
+    const activity = computed<ActivityView[]>(() =>
+        buildActivity(comments.value, changes.value).map((item) => {
+            const when = activityTime(item.time, now.value);
+            if (item.kind === 'comment') {
+                return {
+                    key: item.comment.path,
+                    kind: 'comment',
+                    ...authorName(item.comment.author),
+                    when,
+                    text: item.comment.body,
+                };
+            }
+            return {
+                key: item.change.commit,
+                kind: 'change',
+                name: item.change.author,
+                agent: item.change.agent !== null,
+                when,
+                text: item.change.phrases.join('; '),
+            };
+        }),
+    );
+
+    async function setStatus(next: string): Promise<void> {
+        const file = path.value;
+        const text = workspace.openText;
+        if (!file || text === null) return;
+        const updated = setTaskStatus(text, next);
+        if (updated !== text) await workspace.save(file, updated);
+    }
+
+    async function toggle(index: number): Promise<void> {
+        const file = path.value;
+        const text = workspace.openText;
+        if (!file || text === null) return;
+        await workspace.save(file, toggleCriterion(text, index));
+    }
+
+    /** Комментарий — новый файл в `comments/<ID>/`, никогда не правка чужого. */
+    async function comment(body: string, author: string): Promise<void> {
+        if (!target.value || !body.trim()) return;
+        const created = createComment(target.value, author, body);
+        await workspace.save(created.path, created.text);
+    }
+
+    return {
+        path,
+        card,
+        label: computed(() => taskLabel(card.value?.id)),
+        status,
+        steps,
+        criteria,
+        sprintDaysLeft,
+        due,
+        documents,
+        linkLabel,
+        blockers,
+        epic,
+        activity,
+        now,
+        setStatus,
+        toggle,
+        comment,
+    };
+});
