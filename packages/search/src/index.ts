@@ -1,2 +1,4 @@
-/** Имя пакета — заглушка до задачи, которая наполнит @pixo/search. */
-export const PACKAGE_NAME = '@pixo/search';
+export * from './fragments';
+export * from './fuzzy';
+export * from './search-index';
+export * from './tokenize';

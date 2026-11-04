@@ -9,5 +9,13 @@
     },
     "scripts": {
         "typecheck": "tsc --noEmit -p tsconfig.json"
+    },
+    "dependencies": {
+        "@orama/orama": "3.1.18",
+        "@orama/stemmers": "3.1.18",
+        "@pixo/core": "workspace:*"
+    },
+    "devDependencies": {
+        "@pixo/fixtures": "workspace:*"
     }
 }
