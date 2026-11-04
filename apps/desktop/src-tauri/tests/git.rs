@@ -846,3 +846,72 @@ fn commits_since_lists_changed_paths_after_mark() {
         3
     );
 }
+
+#[test]
+fn commit_to_branch_leaves_main_and_work_copy_alone() {
+    let world = World::new();
+    let repo = world.client("a");
+    let main_before = repo.head().unwrap().unwrap();
+    let sha = repo
+        .commit_to_branch(
+            "import/margarita-p/20261104-120000",
+            &[
+                (
+                    "tasks/TASK-0200.md".into(),
+                    Some("---\nid: TASK-0200\n---\n".into()),
+                ),
+                ("workspace.yml".into(), None),
+            ],
+            "tasks: import 1 from jira",
+            &author("margarita"),
+        )
+        .unwrap();
+    assert_eq!(repo.head().unwrap().unwrap(), main_before);
+    assert!(!repo.path().join("tasks/TASK-0200.md").exists());
+    assert!(repo.path().join("workspace.yml").exists());
+
+    let git = Repository::open(repo.path()).unwrap();
+    let commit = git.find_commit(git2::Oid::from_str(&sha).unwrap()).unwrap();
+    let tree = commit.tree().unwrap();
+    assert!(tree.get_path(Path::new("tasks/TASK-0200.md")).is_ok());
+    assert!(tree.get_path(Path::new("tasks/TASK-0142.md")).is_ok());
+    assert!(tree.get_path(Path::new("workspace.yml")).is_err());
+    assert_eq!(commit.parent_id(0).unwrap().to_string(), main_before);
+
+    assert!(matches!(
+        repo.push_branch("import/margarita-p/20261104-120000", None)
+            .unwrap(),
+        PushOutcome::Pushed
+    ));
+    let origin = Repository::open_bare(&world.url).unwrap();
+    assert_eq!(
+        origin
+            .refname_to_id("refs/heads/import/margarita-p/20261104-120000")
+            .unwrap()
+            .to_string(),
+        sha
+    );
+    assert_eq!(
+        origin.refname_to_id("refs/heads/main").unwrap().to_string(),
+        main_before
+    );
+    assert!(repo.origin_url().unwrap().ends_with("origin.git"));
+
+    // Повтор имени, main, «..» и пути вне репозитория — отказ.
+    for bad in [
+        "import/margarita-p/20261104-120000",
+        "main",
+        "a/../b",
+        "bad name",
+        "",
+    ] {
+        assert!(
+            repo.commit_to_branch(bad, &[], "x", &author("m")).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(matches!(
+        repo.commit_to_branch("ok", &[("../x".into(), Some("x".into()))], "x", &author("m")),
+        Err(Error::BadPath(_))
+    ));
+}

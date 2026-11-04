@@ -2,3 +2,5 @@
 packages/core/tests/fixtures/** -text
 # workspace-demo: переводы строк LF на любой ОС.
 fixtures/workspace-demo/** text eol=lf
+# Выгрузки для импорта — как их отдаёт Jira (CRLF, BOM), без правок git.
+fixtures/import/** -text

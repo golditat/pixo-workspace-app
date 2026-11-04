@@ -37,6 +37,7 @@ export const TASK_FIELD_ORDER = [
     'created',
     'updated',
     'created_by',
+    'external_id',
 ] as const;
 
 /** Значение критерия оценки: число или `{ value, source: ai }` для предложенного ИИ. */
@@ -115,6 +116,8 @@ export function buildTaskSchema(options: TaskSchemaOptions = {}) {
             created: isoDateTimeSchema,
             updated: isoDateTimeSchema,
             created_by: authorSchema,
+            /** Ключ задачи в прежнем трекере (`PIXO-123` из Jira) — пишет импорт (M8). */
+            external_id: z.string().trim().min(1).max(100).optional(),
         })
         .superRefine((task, ctx) => {
             const self = task.id;

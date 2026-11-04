@@ -22,7 +22,7 @@ function isCommandError(error: unknown): error is CommandError {
 }
 
 /** Вызов команды Rust: «нет сети» превращается в {@link OfflineError}, остальное — в Error. */
-async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
+export async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
     try {
         return await invoke<T>(command, args);
     } catch (error) {
