@@ -70,6 +70,22 @@ export class TauriGit implements GitPort {
         await call('repo_fetch', { ...this.repo, host: this.config.host });
     }
 
+    head(): Promise<string | null> {
+        return call('repo_head', this.repo);
+    }
+
+    async resetHard(commit: string): Promise<void> {
+        await call('repo_reset_hard', { ...this.repo, commit });
+    }
+
+    list(dir: string): Promise<string[]> {
+        return call('repo_list', { ...this.repo, dir });
+    }
+
+    async writeWork(file: string, text: string | null): Promise<void> {
+        await call('repo_write_work', { ...this.repo, file, text });
+    }
+
     readAt(revision: Revision, file: string): Promise<string | null> {
         return call('repo_read_at', { ...this.repo, revision, file });
     }

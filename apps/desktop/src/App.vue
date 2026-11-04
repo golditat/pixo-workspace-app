@@ -8,7 +8,7 @@ import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
 import { useSyncStore } from './stores/sync';
 import ConflictDialog from './sync/ConflictDialog.vue';
-import { PxEmptyState } from './ui';
+import { PxBanner, PxEmptyState } from './ui';
 
 // Пока это пустой каркас: пространство, пользователь и документы появятся с M1 и M2.
 const section = ref<SectionId>('docs');
@@ -54,6 +54,20 @@ const syncTone = computed<SyncTone>(() => {
                 @resolve="conflictOpen = true"
             />
         </template>
+        <div
+            v-if="sync.notices.length > 0"
+            class="app__notices"
+        >
+            <PxBanner
+                v-for="(notice, index) in sync.notices"
+                :key="`${index}-${notice}`"
+                :tone="notice.startsWith('Номер') ? 'warning' : 'info'"
+                closable
+                @close="sync.dismissNotice(index)"
+            >
+                {{ notice }}
+            </PxBanner>
+        </div>
         <PxEmptyState
             title="Пространство не подключено"
             text="Подключение репозитория появится в следующих версиях."
@@ -73,3 +87,12 @@ const syncTone = computed<SyncTone>(() => {
         />
     </AppShell>
 </template>
+
+<style scoped>
+.app__notices {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    margin-bottom: var(--space-24);
+}
+</style>

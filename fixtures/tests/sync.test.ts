@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { runSync } from '@pixo/core';
+import { createDraftTask, runSync } from '@pixo/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { CliGit, createDemoRepo } from '../src';
@@ -48,12 +48,19 @@ describe('цикл синхронизации на настоящем git (works
             '---\nauthor: alexey-k\ncreated: 2026-11-04T09:00:00Z\n---\nВзял.\n',
         );
 
-        expect(await runSync(a, options)).toEqual({ kind: 'synced', commits: 3, pushed: true });
-        const log = a.git('log', '--format=%s%n%b---', '-3', 'origin/main');
+        // Заодно офлайн-черновик из workspace-demo получает следующий номер после TASK-0163.
+        expect(await runSync(a, options)).toEqual({
+            kind: 'synced',
+            commits: 3,
+            pushed: true,
+            numbered: [{ draft: 'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md', id: 'TASK-0164' }],
+        });
+        const log = a.git('log', '--format=%s%n%b---', '-4', 'origin/main');
         expect(log).toContain('task(TASK-0147): status todo → in-progress');
         expect(log).toContain('docs: edit payouts/sbp-spec');
         expect(log).toContain('comment(TASK-0147)');
-        expect(log.match(/Workspace-Client: desktop\/0\.1\.0/g)).toHaveLength(3);
+        expect(log).toContain('task(TASK-0164): create');
+        expect(log.match(/Workspace-Client: desktop\/0\.1\.0/g)).toHaveLength(4);
         expect(await a.status()).toEqual({ changed: 0, ahead: 0, behind: 0 });
     });
 
@@ -145,7 +152,11 @@ describe('цикл синхронизации на настоящем git (works
         expect(await a.status()).toMatchObject({ changed: 0, ahead: 1 });
 
         a.git('remote', 'set-url', 'origin', origin);
-        expect(await runSync(a, options)).toEqual({ kind: 'synced', commits: 0, pushed: true });
+        expect(await runSync(a, options)).toMatchObject({
+            kind: 'synced',
+            commits: 0,
+            pushed: true,
+        });
     });
 
     it('новый, изменённый и удалённый файл', async () => {
@@ -165,5 +176,112 @@ describe('цикл синхронизации на настоящем git (works
         expect(a.git('log', '--format=%s', '-2')).toContain(
             'edit templates/bug.md'.replace('edit', 'delete'),
         );
+    });
+});
+
+describe('номера задач и офлайн-черновики (P-09)', () => {
+    /** Убрать черновик workspace-demo, чтобы считать только свои. */
+    async function withoutDemoDraft(git: CliGit): Promise<void> {
+        await git.writeWork('tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md', null);
+        await runSync(git, options);
+    }
+
+    function draft(git: CliGit, title: string, now: number): string {
+        const created = createDraftTask(
+            { title, type: 'feature', status: 'backlog', createdBy: 'alexey-k' },
+            now,
+            () => 0.5,
+        );
+        mkdirSync(join(git.dir, 'tasks/_drafts'), { recursive: true });
+        writeFileSync(join(git.dir, created.path), created.text);
+        return created.path;
+    }
+
+    it('критерий: два черновика с разных клиентов получают разные номера', async () => {
+        const { a, b } = world();
+        await withoutDemoDraft(a);
+        await runSync(b, options);
+        // Оба офлайн: черновики только в локальных коммитах.
+        const draftA = draft(a, 'Чек в письме', Date.UTC(2026, 10, 4, 9));
+        const draftB = draft(b, 'Чек в приложении', Date.UTC(2026, 10, 4, 10));
+        expect(await runSync(a, options)).toMatchObject({
+            kind: 'synced',
+            numbered: [{ draft: draftA, id: 'TASK-0164' }],
+        });
+        expect(await runSync(b, options)).toMatchObject({
+            kind: 'synced',
+            numbered: [{ draft: draftB, id: 'TASK-0165' }],
+        });
+        await runSync(a, options);
+        for (const git of [a, b]) {
+            expect(read(git, 'tasks/TASK-0164.md')).toContain('title: Чек в письме');
+            expect(read(git, 'tasks/TASK-0164.md')).toContain('id: TASK-0164');
+            expect(read(git, 'tasks/TASK-0165.md')).toContain('title: Чек в приложении');
+            expect(await git.list('tasks/_drafts')).toEqual([]);
+        }
+        expect(a.git('log', '--format=%s', '-1', '--', 'tasks/TASK-0165.md')).toBe(
+            'task(TASK-0165): create',
+        );
+    });
+
+    it('гонка: номер заняли между нумерацией и push — следующий номер и уведомление', async () => {
+        const { a, b } = world();
+        await withoutDemoDraft(a);
+        await runSync(b, options);
+        const draftA = draft(a, 'От клиента A', Date.UTC(2026, 10, 4, 9));
+        const draftB = draft(b, 'От клиента B', Date.UTC(2026, 10, 4, 10));
+        const realPush = b.push.bind(b);
+        let raced = false;
+        b.push = async () => {
+            if (!raced) {
+                raced = true;
+                // B уже назначил TASK-0164 у себя, а A успел отправить свою TASK-0164.
+                await runSync(a, options);
+            }
+            return realPush();
+        };
+        const result = await runSync(b, options);
+        expect(result).toMatchObject({
+            kind: 'synced',
+            pushed: true,
+            numbered: [{ draft: draftB, id: 'TASK-0165' }],
+            renumbered: [{ draft: draftB, from: 'TASK-0164', to: 'TASK-0165' }],
+        });
+        expect(read(b, 'tasks/TASK-0164.md')).toContain('От клиента A');
+        expect(read(b, 'tasks/TASK-0165.md')).toContain('От клиента B');
+        expect(draftA).not.toBe(draftB);
+    });
+
+    it('ссылки [[draft:…]] переписываются на номер во всех файлах', async () => {
+        const { a } = world();
+        await withoutDemoDraft(a);
+        const path = draft(a, 'Связанная', Date.UTC(2026, 10, 4, 9));
+        const ulid = path.slice('tasks/_drafts/'.length, -3);
+        edit(
+            a,
+            'docs/payouts/sbp-spec.md',
+            'Реализация — [[TASK-0142]]',
+            `Реализация — [[TASK-0142]], см. [[draft:${ulid}]]`,
+        );
+        edit(
+            a,
+            'tasks/TASK-0142.md',
+            'Детали — в [[sbp-spec]].',
+            `Детали — в [[sbp-spec]]. Повторы — [[draft:${ulid}|задача]].`,
+        );
+        await runSync(a, options);
+        expect(read(a, 'docs/payouts/sbp-spec.md')).toContain('см. [[TASK-0164]]');
+        expect(read(a, 'tasks/TASK-0142.md')).toContain('Повторы — [[TASK-0164|задача]].');
+        // git grep без совпадений завершается с ошибкой — значит, ссылок на черновик не осталось.
+        expect(() => a.git('grep', '-q', 'draft:')).toThrow();
+    });
+
+    it('без сети черновик остаётся черновиком', async () => {
+        const { a, origin } = world();
+        a.git('remote', 'set-url', 'origin', join(origin, '..', 'нет.git'));
+        expect(await runSync(a, options)).toMatchObject({ kind: 'offline' });
+        expect(await a.list('tasks/_drafts')).toEqual([
+            'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md',
+        ]);
     });
 });

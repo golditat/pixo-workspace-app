@@ -600,3 +600,50 @@ fn read_at_without_upstream_or_commits() {
         Err(Error::BadPath(_))
     ));
 }
+
+#[test]
+fn head_list_write_and_reset() {
+    let world = World::new();
+    let repo = world.client("a");
+    let mark = repo.head().unwrap().unwrap();
+    assert_eq!(
+        repo.list_files("").unwrap(),
+        vec!["tasks/TASK-0142.md", "workspace.yml"]
+    );
+    assert_eq!(repo.list_files("tasks").unwrap(), vec!["tasks/TASK-0142.md"]);
+    assert_eq!(repo.list_files("нет").unwrap(), Vec::<String>::new());
+
+    repo.write_work("tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md", Some("черновик\n"))
+        .unwrap();
+    repo.write_work("tasks/TASK-0142.md", None).unwrap();
+    repo.write_work("tasks/TASK-0142.md", None).unwrap();
+    assert_eq!(
+        repo.list_files("tasks").unwrap(),
+        vec!["tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md"]
+    );
+    repo.commit_all("нумерация", &author("a")).unwrap();
+    assert_ne!(repo.head().unwrap().unwrap(), mark);
+
+    // Откат: ветка и файлы как были.
+    repo.reset_hard(&mark).unwrap();
+    assert_eq!(repo.head().unwrap().unwrap(), mark);
+    assert_eq!(repo.list_files("tasks").unwrap(), vec!["tasks/TASK-0142.md"]);
+    assert_eq!(
+        repo.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 0,
+            behind: 0
+        }
+    );
+    assert!(repo.reset_hard("не-хэш").is_err());
+    assert!(matches!(
+        repo.write_work("../x", Some("x")),
+        Err(Error::BadPath(_))
+    ));
+    assert!(matches!(repo.list_files("../x"), Err(Error::BadPath(_))));
+
+    let dir = TempDir::new().unwrap();
+    Repository::init(dir.path()).unwrap();
+    assert_eq!(Repo::open(dir.path()).unwrap().head().unwrap(), None);
+}

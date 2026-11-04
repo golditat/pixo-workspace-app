@@ -276,6 +276,74 @@ impl Repo {
         Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
     }
 
+    /// Хэш вершины `main`; `None` — коммитов ещё нет.
+    pub fn head(&self) -> Result<Option<String>> {
+        Ok(self.head_oid()?.map(|oid| oid.to_string()))
+    }
+
+    /// Вернуть `main` и рабочую копию к коммиту — откат нумерации черновиков после отказа push.
+    pub fn reset_hard(&self, commit: &str) -> Result<()> {
+        let oid = Oid::from_str(commit)?;
+        let object = self.repo.find_object(oid, None)?;
+        self.repo.reset(&object, git2::ResetType::Hard, None)?;
+        Ok(())
+    }
+
+    /// Файлы рабочей копии под каталогом (`""` — все), пути через `/`, без `.git`.
+    pub fn list_files(&self, dir: &str) -> Result<Vec<String>> {
+        let root = self.path().to_path_buf();
+        let start = if dir.is_empty() {
+            root.clone()
+        } else {
+            root.join(checked_path(dir)?)
+        };
+        let mut files = Vec::new();
+        let mut stack = vec![start];
+        while let Some(current) = stack.pop() {
+            let entries = match std::fs::read_dir(&current) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(Error::Other(error.to_string())),
+            };
+            for entry in entries {
+                let entry = entry.map_err(|e| Error::Other(e.to_string()))?;
+                let path = entry.path();
+                if entry.file_name() == ".git" {
+                    continue;
+                }
+                if path.is_dir() {
+                    stack.push(path);
+                } else if let Ok(relative) = path.strip_prefix(&root) {
+                    let parts: Vec<_> = relative
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy())
+                        .collect();
+                    files.push(parts.join("/"));
+                }
+            }
+        }
+        files.sort();
+        Ok(files)
+    }
+
+    /// Записать файл в рабочую копию; `None` — удалить.
+    pub fn write_work(&self, path: &str, text: Option<&str>) -> Result<()> {
+        let full = self.path().join(checked_path(path)?);
+        match text {
+            Some(text) => {
+                if let Some(dir) = full.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| Error::Other(e.to_string()))?;
+                }
+                std::fs::write(&full, text).map_err(|e| Error::Other(e.to_string()))
+            }
+            None => match std::fs::remove_file(&full) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(Error::Other(error.to_string())),
+            },
+        }
+    }
+
     /// Файл в рабочей копии; `None` — его нет.
     pub fn read_work(&self, path: &str) -> Result<Option<String>> {
         let full = self.path().join(checked_path(path)?);

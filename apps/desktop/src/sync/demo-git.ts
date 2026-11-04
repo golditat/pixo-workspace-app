@@ -39,7 +39,7 @@ export class DemoGit implements GitPort {
         [TASK_PATH, OURS],
         ['docs/payouts/sbp-spec.md', 'Новая редакция\n'],
     ]);
-    private head = new Map<string, string>([
+    private committed = new Map<string, string>([
         [TASK_PATH, BASE],
         ['docs/payouts/sbp-spec.md', 'Старая редакция\n'],
     ]);
@@ -51,28 +51,51 @@ export class DemoGit implements GitPort {
 
     changes(): Promise<ChangedFile[]> {
         const files = [...this.work]
-            .filter(([path, text]) => this.head.get(path) !== text)
+            .filter(([path, text]) => this.committed.get(path) !== text)
             .map(([path]) => ({ path, state: 'modified' as const }));
         return Promise.resolve(files);
     }
 
     readHead(path: string): Promise<string | null> {
-        return Promise.resolve(this.head.get(path) ?? null);
+        return Promise.resolve(this.committed.get(path) ?? null);
     }
 
     readWork(path: string): Promise<string | null> {
         return Promise.resolve(this.work.get(path) ?? null);
     }
 
+    head(): Promise<string | null> {
+        return Promise.resolve(`demo-${this.log.length}`);
+    }
+
+    resetHard(): Promise<void> {
+        return Promise.resolve();
+    }
+
+    list(dir: string): Promise<string[]> {
+        const prefix = dir === '' ? '' : `${dir}/`;
+        return Promise.resolve([...this.work.keys()].filter((p) => p.startsWith(prefix)).sort());
+    }
+
+    writeWork(path: string, text: string | null): Promise<void> {
+        if (text === null) {
+            this.work.delete(path);
+            this.committed.delete(path);
+        } else {
+            this.work.set(path, text);
+        }
+        return Promise.resolve();
+    }
+
     readAt(revision: Revision, path: string): Promise<string | null> {
-        if (path !== TASK_PATH) return Promise.resolve(this.head.get(path) ?? null);
+        if (path !== TASK_PATH) return Promise.resolve(this.committed.get(path) ?? null);
         return Promise.resolve(
-            { base: BASE, ours: this.head.get(path) ?? OURS, theirs: THEIRS }[revision],
+            { base: BASE, ours: this.committed.get(path) ?? OURS, theirs: THEIRS }[revision],
         );
     }
 
     commit(paths: string[], message: string): Promise<void> {
-        for (const path of paths) this.head.set(path, this.work.get(path) ?? '');
+        for (const path of paths) this.committed.set(path, this.work.get(path) ?? '');
         this.ahead += 1;
         this.log.push(message.split('\n')[0] ?? message);
         return Promise.resolve();
@@ -93,7 +116,7 @@ export class DemoGit implements GitPort {
         if (text === undefined) return { kind: 'conflict', paths: [TASK_PATH] };
         this.resolved = true;
         if (text !== null) {
-            this.head.set(TASK_PATH, text);
+            this.committed.set(TASK_PATH, text);
             this.work.set(TASK_PATH, text);
         }
         return { kind: 'rebased', commits: this.ahead };

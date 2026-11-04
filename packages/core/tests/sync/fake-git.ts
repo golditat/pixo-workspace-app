@@ -11,7 +11,7 @@ import { OfflineError } from '../../src';
 
 /** Фейковый git: рабочая копия и HEAD в памяти, сетевые ответы — по сценарию. */
 export class FakeGit implements GitPort {
-    head = new Map<string, string>();
+    committed = new Map<string, string>();
     work = new Map<string, string>();
     commits: { paths: string[]; message: string }[] = [];
     ahead = 0;
@@ -31,7 +31,7 @@ export class FakeGit implements GitPort {
 
     constructor(files: Record<string, string> = {}) {
         for (const [path, text] of Object.entries(files)) {
-            this.head.set(path, text);
+            this.committed.set(path, text);
             this.work.set(path, text);
         }
     }
@@ -39,17 +39,17 @@ export class FakeGit implements GitPort {
     changes(): Promise<ChangedFile[]> {
         const result: ChangedFile[] = [];
         for (const [path, text] of this.work) {
-            if (!this.head.has(path)) result.push({ path, state: 'added' });
-            else if (this.head.get(path) !== text) result.push({ path, state: 'modified' });
+            if (!this.committed.has(path)) result.push({ path, state: 'added' });
+            else if (this.committed.get(path) !== text) result.push({ path, state: 'modified' });
         }
-        for (const path of this.head.keys()) {
+        for (const path of this.committed.keys()) {
             if (!this.work.has(path)) result.push({ path, state: 'deleted' });
         }
         return Promise.resolve(result);
     }
 
     readHead(path: string): Promise<string | null> {
-        return Promise.resolve(this.head.get(path) ?? null);
+        return Promise.resolve(this.committed.get(path) ?? null);
     }
 
     readWork(path: string): Promise<string | null> {
@@ -59,8 +59,8 @@ export class FakeGit implements GitPort {
     commit(paths: string[], message: string): Promise<void> {
         for (const path of paths) {
             const text = this.work.get(path);
-            if (text === undefined) this.head.delete(path);
-            else this.head.set(path, text);
+            if (text === undefined) this.committed.delete(path);
+            else this.committed.set(path, text);
         }
         this.commits.push({ paths, message });
         this.ahead += 1;
@@ -75,6 +75,43 @@ export class FakeGit implements GitPort {
     fetch(): Promise<void> {
         this.calls.push('fetch');
         return this.offline ? Promise.reject(new OfflineError()) : Promise.resolve();
+    }
+
+    /** Снимки для отката: хэш → состояние HEAD и рабочей копии. */
+    private snapshots = new Map<
+        string,
+        { committed: Map<string, string>; work: Map<string, string>; ahead: number }
+    >();
+
+    head(): Promise<string | null> {
+        const id = `c${this.commits.length}`;
+        this.snapshots.set(id, {
+            committed: new Map(this.committed),
+            work: new Map(this.work),
+            ahead: this.ahead,
+        });
+        return Promise.resolve(id);
+    }
+
+    resetHard(commit: string): Promise<void> {
+        const snap = this.snapshots.get(commit);
+        if (!snap) return Promise.reject(new Error(`нет коммита ${commit}`));
+        this.committed = new Map(snap.committed);
+        this.work = new Map(snap.work);
+        this.ahead = snap.ahead;
+        this.calls.push('reset');
+        return Promise.resolve();
+    }
+
+    list(dir: string): Promise<string[]> {
+        const prefix = dir === '' ? '' : `${dir}/`;
+        return Promise.resolve([...this.work.keys()].filter((p) => p.startsWith(prefix)).sort());
+    }
+
+    writeWork(path: string, text: string | null): Promise<void> {
+        if (text === null) this.work.delete(path);
+        else this.work.set(path, text);
+        return Promise.resolve();
     }
 
     readAt(revision: Revision, path: string): Promise<string | null> {

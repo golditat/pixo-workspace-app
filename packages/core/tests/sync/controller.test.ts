@@ -6,6 +6,7 @@ import {
     debounce,
     IDLE_COMMIT_MS,
     SyncController,
+    syncNotices,
     type SyncState,
     systemClock,
 } from '../../src';
@@ -249,5 +250,23 @@ describe('debounce', () => {
         expect(calls).toHaveLength(1);
         const id = systemClock.setInterval(() => {}, 1000);
         systemClock.clearInterval(id);
+    });
+});
+
+describe('уведомления о номерах', () => {
+    it('новые номера и перенумерация', () => {
+        expect(
+            syncNotices(
+                [
+                    { draft: 'a', id: 'TASK-0164' },
+                    { draft: 'b', id: 'TASK-0166' },
+                ],
+                [{ draft: 'b', from: 'TASK-0165', to: 'TASK-0166' }],
+            ),
+        ).toEqual([
+            'Номер TASK-0165 оказался занят — задача получила TASK-0166',
+            'Новая задача получила номер TASK-0164',
+        ]);
+        expect(syncNotices([], [])).toEqual([]);
     });
 });
