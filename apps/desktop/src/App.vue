@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
     type AppNotification,
+    type BulkAction,
     frameworkLabel,
     plural,
     type SlashCommand,
@@ -21,8 +22,10 @@ import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
+import TaskList from './list/TaskList.vue';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
 import { useBoardStore } from './stores/board';
+import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
@@ -40,6 +43,22 @@ const workspace = useWorkspaceStore();
 const task = useTaskStore();
 const notifications = useNotificationsStore();
 const board = useBoardStore();
+const list = useListStore();
+const sprintIds = computed(() =>
+    [...workspace.texts.keys()]
+        .filter((p) => /^sprints\/[^/]+\.md$/.test(p))
+        .map((p) => p.slice('sprints/'.length, -3))
+        .sort(),
+);
+
+async function runBulk(action: BulkAction): Promise<void> {
+    const result = await list.bulk(action);
+    if (result.changed > 0)
+        sync.notify(
+            `Изменено ${result.changed} ${plural(result.changed, 'задача', 'задачи', 'задач')} одним коммитом`,
+        );
+    if (result.skipped.length > 0) sync.notify(`Пропущены: ${result.skipped.join('; ')}`);
+}
 /** На доске открыли карточку задачи — показываем её со ссылкой «Доска». */
 const boardTask = ref(false);
 watch(section, () => (boardTask.value = false));
@@ -290,7 +309,35 @@ const syncTone = computed<SyncTone>(() => {
             @move="board.move"
             @open="openFromBoard"
             @create="createFromBoard"
-        />
+        >
+            <template #list>
+                <TaskList
+                    v-model:filter="list.filterText"
+                    :groups="list.groups"
+                    :total="list.total"
+                    :columns="list.columns"
+                    :sort="list.sort"
+                    :group="list.group"
+                    :selected="list.selected"
+                    :errors="list.errors"
+                    :views="list.views"
+                    :active-view="list.activeView"
+                    :statuses="workspace.statuses"
+                    :members="workspace.members"
+                    :sprints="sprintIds"
+                    @sort="list.toggleSort"
+                    @column="list.toggleColumn"
+                    @group="(field) => (list.group = field)"
+                    @select="list.toggleRow"
+                    @select-all="list.selectAll"
+                    @open="openFromBoard"
+                    @bulk="runBulk"
+                    @apply="list.apply"
+                    @save="list.saveView"
+                    @remove="list.removeView"
+                />
+            </template>
+        </BoardView>
         <TaskView
             v-else-if="openFile && task.card && !taskSource"
             :card="task.card"

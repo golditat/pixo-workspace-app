@@ -5,6 +5,7 @@ import { DOC_FIELD_ORDER } from '../schema/doc';
 import { detectFileKind, type FileKind } from '../schema/files';
 import { SPRINT_FIELD_ORDER } from '../schema/sprint';
 import { TASK_FIELD_ORDER } from '../schema/task';
+import { VIEW_KEY_ORDER } from '../schema/view';
 import { WORKSPACE_KEY_ORDER } from '../schema/workspace';
 import { type ArtifactFile, parseArtifact, serializeArtifact } from './artifact';
 import type { FormatIssue } from './issues';
@@ -21,6 +22,7 @@ export const FIELD_ORDER: Record<Exclude<FileKind, 'artifact'>, readonly string[
     comment: COMMENT_FIELD_ORDER,
     sprint: SPRINT_FIELD_ORDER,
     doc: DOC_FIELD_ORDER,
+    view: VIEW_KEY_ORDER,
 };
 
 /** Порядок полей для файла по его пути; файлы без схемы — без порядка (поля как в файле). */

@@ -8,4 +8,5 @@ export * from './json-schema';
 export * from './primitives';
 export * from './sprint';
 export * from './task';
+export * from './view';
 export * from './workspace';
