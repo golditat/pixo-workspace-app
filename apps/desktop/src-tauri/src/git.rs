@@ -58,6 +58,16 @@ pub enum ChangeState {
     Deleted,
 }
 
+/// Сколько байт начала Markdown-файла отдаёт снимок: хватает на frontmatter и заголовок.
+pub const SNAPSHOT_HEAD: usize = 4096;
+
+/// Файл пространства в снимке для дерева.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SnapshotEntry {
+    pub path: String,
+    pub head: Option<String>,
+}
+
 /// Версия файла для слияния.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -324,6 +334,55 @@ impl Repo {
         }
         files.sort();
         Ok(files)
+    }
+
+    /// Снимок для дерева: все файлы и начало Markdown-файлов (frontmatter и первый `#`) одним вызовом.
+    pub fn snapshot(&self) -> Result<Vec<SnapshotEntry>> {
+        let mut entries = Vec::new();
+        for path in self.list_files("")? {
+            let head = if path.ends_with(".md") {
+                let bytes =
+                    std::fs::read(self.path().join(&path)).map_err(|e| Error::Other(e.to_string()))?;
+                let mut end = bytes.len().min(SNAPSHOT_HEAD);
+                // Не резать посреди символа UTF-8.
+                while end < bytes.len() && end > 0 && (bytes[end] & 0b1100_0000) == 0b1000_0000 {
+                    end -= 1;
+                }
+                Some(String::from_utf8_lossy(&bytes[..end]).into_owned())
+            } else {
+                None
+            };
+            entries.push(SnapshotEntry { path, head });
+        }
+        Ok(entries)
+    }
+
+    /// Перенести файл или папку внутри рабочей копии (переименование, drag-and-drop).
+    pub fn move_path(&self, from: &str, to: &str) -> Result<()> {
+        let source = self.path().join(checked_path(from)?);
+        let target = self.path().join(checked_path(to)?);
+        if target.exists() {
+            return Err(Error::Other(format!("{to} уже существует")));
+        }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Error::Other(e.to_string()))?;
+        }
+        std::fs::rename(&source, &target).map_err(|e| Error::Other(e.to_string()))
+    }
+
+    /// Удалить файл или папку целиком. Вернуть можно из истории git.
+    pub fn remove_path(&self, path: &str) -> Result<()> {
+        let full = self.path().join(checked_path(path)?);
+        let result = if full.is_dir() {
+            std::fs::remove_dir_all(&full)
+        } else {
+            std::fs::remove_file(&full)
+        };
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(Error::Other(error.to_string())),
+        }
     }
 
     /// Записать файл в рабочую копию; `None` — удалить.

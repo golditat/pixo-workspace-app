@@ -647,3 +647,53 @@ fn head_list_write_and_reset() {
     Repository::init(dir.path()).unwrap();
     assert_eq!(Repo::open(dir.path()).unwrap().head().unwrap(), None);
 }
+
+#[test]
+fn snapshot_move_and_remove() {
+    use pixo_workspace_lib::git::{SnapshotEntry, SNAPSHOT_HEAD};
+    let world = World::new();
+    let repo = world.client("a");
+    // Длинный файл с кириллицей: начало обрезается по границе символа.
+    let long = format!("---\ntitle: Длинный\n---\n{}", "я".repeat(SNAPSHOT_HEAD));
+    repo.write_work("docs/long.md", Some(&long)).unwrap();
+    fs::write(repo.path().join("docs/logo.png"), [0u8, 159, 146, 150]).unwrap();
+    let snapshot = repo.snapshot().unwrap();
+    assert_eq!(
+        snapshot.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        vec![
+            "docs/logo.png",
+            "docs/long.md",
+            "tasks/TASK-0142.md",
+            "workspace.yml"
+        ]
+    );
+    assert_eq!(
+        snapshot[0],
+        SnapshotEntry {
+            path: "docs/logo.png".into(),
+            head: None
+        }
+    );
+    let head = snapshot[1].head.as_deref().unwrap();
+    assert!(head.starts_with("---\ntitle: Длинный"));
+    assert!(head.len() <= SNAPSHOT_HEAD && !head.contains('\u{FFFD}'));
+    assert_eq!(snapshot[2].head.as_deref(), Some(TASK));
+
+    // Перенос папки целиком, с двоичным файлом.
+    repo.move_path("docs", "archive/docs").unwrap();
+    assert_eq!(
+        fs::read(repo.path().join("archive/docs/logo.png")).unwrap(),
+        vec![0u8, 159, 146, 150]
+    );
+    assert!(!repo.path().join("docs").exists());
+    assert!(repo
+        .move_path("archive/docs/long.md", "tasks/TASK-0142.md")
+        .is_err());
+    assert!(matches!(repo.move_path("../x", "y"), Err(Error::BadPath(_))));
+
+    repo.remove_path("archive").unwrap();
+    repo.remove_path("archive").unwrap();
+    repo.remove_path("workspace.yml").unwrap();
+    assert_eq!(repo.list_files("").unwrap(), vec!["tasks/TASK-0142.md"]);
+    assert!(matches!(repo.remove_path("/etc"), Err(Error::BadPath(_))));
+}

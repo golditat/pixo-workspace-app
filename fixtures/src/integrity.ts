@@ -2,6 +2,7 @@ import {
     checkArtifactHtml,
     checkFileData,
     detectFileKind,
+    extractLinks,
     type FileKind,
     parseDataFile,
     serializeDataFile,
@@ -16,7 +17,6 @@ export interface WorkspaceIssue {
 }
 
 const TASK_ID = /^[A-Z][A-Z0-9]*-\d{4,}$/;
-const LINK = /(!?)\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]/g;
 
 type Data = Record<string, unknown>;
 
@@ -29,24 +29,8 @@ function basename(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/** Ссылки `[[…]]` и `![[…]]` в Markdown вне блоков кода. */
-export function extractLinks(body: string): string[] {
-    const links: string[] = [];
-    let fence: string | null = null;
-    for (const line of body.split('\n')) {
-        const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-        if (marker) {
-            if (fence === null) fence = marker;
-            else if (marker[0] === fence[0] && marker.length >= fence.length) fence = null;
-            continue;
-        }
-        if (fence !== null) continue;
-        for (const match of line.replace(/`[^`]*`/g, '').matchAll(LINK)) {
-            links.push((match[2] ?? '').trim());
-        }
-    }
-    return links;
-}
+/** Ссылки в Markdown — общий разбор из `@pixo/core`. */
+export { extractLinks };
 
 /**
  * Проверяет пространство целиком: каждый файл читается, проходит схему и записывается обратно

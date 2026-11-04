@@ -240,3 +240,18 @@ pub async fn repo_list(path: PathBuf, dir: String) -> Result<Vec<String>> {
 pub async fn repo_write_work(path: PathBuf, file: String, text: Option<String>) -> Result<()> {
     blocking(move || Repo::open(&path)?.write_work(&file, text.as_deref())).await
 }
+
+#[tauri::command]
+pub async fn repo_snapshot(path: PathBuf) -> Result<Vec<crate::git::SnapshotEntry>> {
+    blocking(move || Repo::open(&path)?.snapshot()).await
+}
+
+#[tauri::command]
+pub async fn repo_move(path: PathBuf, from: String, to: String) -> Result<()> {
+    blocking(move || Repo::open(&path)?.move_path(&from, &to)).await
+}
+
+#[tauri::command]
+pub async fn repo_remove(path: PathBuf, file: String) -> Result<()> {
+    blocking(move || Repo::open(&path)?.remove_path(&file)).await
+}
