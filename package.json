@@ -20,7 +20,8 @@
         "schema:export": "vitest run -u --project packages json-schema",
         "fixtures:large": "pnpm --filter @pixo/fixtures large",
         "format": "prettier --write .",
-        "test:e2e": "pnpm --filter @pixo/desktop test:e2e"
+        "test:e2e": "pnpm --filter @pixo/desktop test:e2e",
+        "workspace:new": "pnpm --silent --filter @pixo/workspace-template space"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.5",

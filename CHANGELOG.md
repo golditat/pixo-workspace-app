@@ -6,6 +6,15 @@
 
 ### Added
 
+- P-21: шаблон репозитория данных `templates/workspace` (GitLab): `workspace.yml`, `access.yml` с админами,
+  `CLAUDE.md` для агентов, `.aiignore` по умолчанию, `.gitlab-ci.yml` с policy-check,
+  `.gitlab/CODEOWNERS`, шаблон MR, шаблоны документов (задача, баг, спека, ADR), первый спринт,
+  JSON Schema форматов и собранный policy-check.
+- P-21: `pnpm workspace:new gitlab --project … --name … --admin …` — новое пространство в GitLab одной
+  командой: первый коммит в пустой проект, защита `main` (люди пушат напрямую, force push запрещён,
+  утверждение code owners — где есть Premium), мёрдж только после зелёного пайплайна, метка
+  `needs-review`, токен бота → `PIXO_BOT_TOKEN`, админы — Maintainer. Недоступное на тарифе — шагом
+  «руками» с подсказкой. `pnpm workspace:new create --dir …` — то же локально.
 - P-20: `@pixo/policy` — policy-check для людей: дифф → действия (`task.create`, `task.update.<поле>`,
   `doc.create`, `doc.edit`, `comment.create`, `comment.edit`, `sprint.write`, `config.write`,
   `artifact.write`, `file.delete`) → `auto` / `review` / `deny` по роли автора из `access.yml` базовой

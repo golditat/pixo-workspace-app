@@ -10,14 +10,18 @@ export default defineConfig({
                     environment: 'node',
                     // Тесты на настоящем git (sync, policy) под параллельной нагрузкой бывают медленнее 5 с.
                     testTimeout: 30_000,
-                    include: ['packages/*/tests/**/*.test.ts', 'fixtures/tests/**/*.test.ts'],
+                    include: [
+                        'packages/*/tests/**/*.test.ts',
+                        'fixtures/tests/**/*.test.ts',
+                        'templates/*/tests/**/*.test.ts',
+                    ],
                 },
             },
             'apps/desktop/vite.config.ts',
         ],
         coverage: {
             provider: 'v8',
-            include: ['packages/*/src/**/*.ts', 'fixtures/src/**/*.ts'],
+            include: ['packages/*/src/**/*.ts', 'fixtures/src/**/*.ts', 'templates/*/src/**/*.ts'],
             reporter: ['text', 'html', 'lcov'],
             thresholds: {
                 lines: 80,
