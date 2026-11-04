@@ -13,6 +13,16 @@
         "test:e2e": "playwright test"
     },
     "dependencies": {
+        "@codemirror/autocomplete": "^6.20.4",
+        "@codemirror/commands": "^6.11.1",
+        "@codemirror/lang-markdown": "^6.5.2",
+        "@codemirror/lang-yaml": "^6.1.3",
+        "@codemirror/language": "^6.13.1",
+        "@codemirror/state": "^6.7.6",
+        "@codemirror/view": "^6.43.15",
+        "@lezer/common": "^1.5.5",
+        "@lezer/highlight": "^1.2.5",
+        "@lezer/markdown": "^1.8.1",
         "@pixo/core": "workspace:*",
         "@tauri-apps/api": "^2.12.4",
         "lucide-vue-next": "^0.577.0",

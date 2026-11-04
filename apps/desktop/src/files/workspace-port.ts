@@ -46,6 +46,8 @@ export class TauriWorkspace implements WorkspacePort {
 /** Пространство в памяти: веб-сборка без Tauri (dev и e2e) и тесты. */
 export class MemoryWorkspace implements WorkspacePort {
     private files: Map<string, string>;
+    /** Записи на «диск»: путь → сколько раз. Нужны e2e, чтобы проверить «открыл — файл не изменился». */
+    readonly writes = new Map<string, number>();
 
     constructor(
         files: Record<string, string>,
@@ -67,6 +69,7 @@ export class MemoryWorkspace implements WorkspacePort {
     }
 
     write(path: string, text: string | null): Promise<void> {
+        this.writes.set(path, (this.writes.get(path) ?? 0) + 1);
         if (text === null) this.files.delete(path);
         else this.files.set(path, text);
         return Promise.resolve();

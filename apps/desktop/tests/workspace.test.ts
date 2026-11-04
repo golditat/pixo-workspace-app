@@ -200,6 +200,60 @@ describe('store пространства', () => {
     });
 });
 
+describe('store пространства: редактор', () => {
+    it('текст открытого файла, подсказки, участники, разрешение ссылок', async () => {
+        const { store, port } = await setup();
+        await port.write('access.yml', 'members:\n  ivan-petrov: { role: lead }\n');
+        await store.load();
+        expect(store.members).toEqual([{ login: 'ivan-petrov', role: 'lead' }]);
+        expect(store.links.map((l) => l.target)).toEqual(
+            expect.arrayContaining(['sbp-spec', 'TASK-0142', 'glossary']),
+        );
+        expect(store.resolve('sbp-spec')).toBe(true);
+        expect(store.resolve('нет')).toBe(false);
+        store.select('docs/glossary.md');
+        await flushPromises();
+        expect(store.openText).toBe(FILES['docs/glossary.md']);
+        store.selected = null;
+        await flushPromises();
+        expect(store.openText).toBeNull();
+    });
+
+    it('переход по ссылке', async () => {
+        const { store } = await setup();
+        expect(store.openLink('TASK-0142')).toBe(true);
+        expect(store.selected).toBe('tasks/TASK-0142.md');
+        expect(store.openLink('нет-такого')).toBe(false);
+    });
+
+    it('сохранение из редактора: на диск, текст открытого файла, коммит по бездействию', async () => {
+        const { store, port, changed } = await setup();
+        store.select('docs/glossary.md');
+        await flushPromises();
+        await store.save('docs/glossary.md', 'новый текст');
+        expect(await port.read('docs/glossary.md')).toBe('новый текст');
+        expect(store.openText).toBe('новый текст');
+        expect(changed).toHaveBeenCalled();
+        await store.save('docs/other.md', 'x');
+        expect(store.openText).toBe('новый текст');
+    });
+
+    it('задача из выделения — черновик и ссылка', async () => {
+        const { store, port } = await setup();
+        const link = await store.createTaskFromSelection(
+            'Повторять выплату при ошибке',
+            'ivan-petrov',
+        );
+        expect(link).toMatch(/^\[\[draft:[0-9A-Z]{26}\]\]$/);
+        const path = `tasks/_drafts/${(link ?? '').slice(8, -2)}.md`;
+        expect(await port.read(path)).toContain('title: Повторять выплату при ошибке');
+        expect(await store.createTaskFromSelection('ок', 'a')).toBeNull();
+        await store.load(null);
+        expect(await store.createTaskFromSelection('Без пространства', 'a')).toBeNull();
+        await store.save('docs/a.md', 'x');
+    });
+});
+
 describe('откуда берутся файлы', () => {
     it('в браузере — workspace-demo из fixtures', async () => {
         const port = createWorkspace();

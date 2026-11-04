@@ -38,3 +38,42 @@ it('правка файлов из дерева запускает коммит 
     expect(refresh).toHaveBeenCalled();
     wrapper.unmount();
 });
+
+it('команды редактора: задача из выделения, артефакт, переход по битой ссылке', async () => {
+    const { useSyncStore } = await import('../src/stores/sync');
+    const { useWorkspaceStore } = await import('../src/stores/workspace');
+    const DocumentView = (await import('../src/files/DocumentView.vue')).default;
+    const pinia = createPinia();
+    const wrapper = mount(App, { global: { plugins: [pinia] }, attachTo: document.body });
+    await flushPromises();
+    const workspace = useWorkspaceStore(pinia);
+    const sync = useSyncStore(pinia);
+    workspace.select('docs/glossary.md');
+    await flushPromises();
+    const doc = wrapper.findComponent(DocumentView);
+    const replace = vi.fn();
+    doc.vm.$emit(
+        'command',
+        { id: 'task-from-selection', label: '', detail: '' },
+        'Новая задача из текста',
+        replace,
+    );
+    await flushPromises();
+    expect(replace).toHaveBeenCalledWith(expect.stringMatching(/^\[\[draft:/));
+    doc.vm.$emit('command', { id: 'task-from-selection', label: '', detail: '' }, 'ок', replace);
+    doc.vm.$emit('command', { id: 'artifact', label: '', detail: '' }, '', replace);
+    doc.vm.$emit('openLink', 'нет-такого');
+    doc.vm.$emit('openLink', 'sbp-spec');
+    await flushPromises();
+    expect([...sync.notices].sort()).toEqual(
+        [
+            'Выделите текст будущей задачи — хотя бы три символа',
+            'Артефакты появятся вместе с песочницей — следующими задачами плана',
+            'Нет файла «нет-такого»',
+        ].sort(),
+    );
+    expect(workspace.selected).toBe('docs/payouts/sbp-spec.md');
+    doc.vm.$emit('save', 'docs/payouts/sbp-spec.md', 'x');
+    await flushPromises();
+    wrapper.unmount();
+});

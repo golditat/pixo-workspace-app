@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TreeNode } from '@pixo/core';
+import type { SlashCommand, TreeNode } from '@pixo/core';
 import { FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
@@ -15,6 +15,7 @@ import { useSyncStore } from './stores/sync';
 import { useWorkspaceStore } from './stores/workspace';
 import ConflictDialog from './sync/ConflictDialog.vue';
 import type { SyncTone } from './sync/types';
+import { loadWorkspaceConfig } from './sync/workspace-config';
 import { PxBanner, PxEmptyState } from './ui';
 
 const section = ref<SectionId>('docs');
@@ -72,6 +73,28 @@ async function submitFile(value: {
     }
     if (dialog.kind === 'rename') await workspace.rename(dialog.node, value.title);
     if (dialog.kind === 'delete') await workspace.remove(dialog.node.path);
+}
+
+function openLink(target: string): void {
+    if (!workspace.openLink(target)) sync.notify(`Нет файла «${target}»`);
+}
+
+/** Команды `/` без готовой вставки. */
+async function runCommand(
+    command: SlashCommand,
+    selection: string,
+    replace: (insert: string) => void,
+): Promise<void> {
+    if (command.id === 'task-from-selection') {
+        const link = await workspace.createTaskFromSelection(
+            selection,
+            loadWorkspaceConfig()?.login ?? 'guest',
+        );
+        if (link) replace(link);
+        else sync.notify('Выделите текст будущей задачи — хотя бы три символа');
+    } else if (command.id === 'artifact') {
+        sync.notify('Артефакты появятся вместе с песочницей — следующими задачами плана');
+    }
 }
 
 // Конфликт после синхронизации — сразу диалог; «Отложить» закрывает, «Решить» в шапке открывает снова.
@@ -145,10 +168,15 @@ const syncTone = computed<SyncTone>(() => {
             </PxBanner>
         </div>
         <DocumentView
-            v-if="openFile && workspace.port"
+            v-if="openFile && workspace.openText !== null"
             :path="openFile.path"
-            :label="openFile.label"
-            :port="workspace.port"
+            :text="workspace.openText"
+            :links="workspace.links"
+            :members="workspace.members"
+            :resolve="workspace.resolve"
+            @save="workspace.save"
+            @open-link="openLink"
+            @command="runCommand"
         />
         <PxEmptyState
             v-else-if="workspace.port"
