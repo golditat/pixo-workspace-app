@@ -33,11 +33,17 @@ pnpm build          # сборка приложения
 pnpm schema:export  # обновить JSON Schema в packages/core/schema
 pnpm fixtures:large # 10 000 файлов в fixtures/.generated (--files, --seed, --out)
 cd apps/desktop/src-tauri && cargo test   # git-слой и вход
+pnpm workspace:new  # новое пространство из шаблона (templates/workspace/README.md)
+pnpm release:mac    # релиз macOS со своего Mac (docs/pilot.md)
 ```
 
-Вход на хостинг: client_id OAuth-приложения задаётся при сборке — `PIXO_GITLAB_CLIENT_ID` и
-`PIXO_GITHUB_CLIENT_ID`. На GitLab приложение неконфиденциальное, scope `read_api write_repository`,
-включён Device Authorization Grant; на GitHub — OAuth App с включённым device flow, scope `repo`.
+Вход на хостинг: токеном доступа (`api`, `write_repository`) или OAuth device flow — client_id
+задаётся при сборке: `PIXO_GITLAB_CLIENT_ID` и `PIXO_GITHUB_CLIENT_ID`. На GitLab приложение
+неконфиденциальное, scope `api write_repository`, включён Device Authorization Grant; на GitHub —
+OAuth App с включённым device flow, scope `repo`.
+
+Релизы и пилот — [docs/pilot.md](docs/pilot.md): тег `vX.Y.Z` собирает Windows и Linux в GitHub
+Actions и публикует их в GitLab (`pixo_pro/workspace-releases`), откуда приложение обновляется само.
 
 ## Тестовые данные
 

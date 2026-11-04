@@ -20,7 +20,7 @@ const {
     // Текст ошибки под полем; поле красится в danger.
     error?: string;
     size?: 'sm' | 'md';
-    type?: 'text' | 'search' | 'email' | 'url';
+    type?: 'text' | 'search' | 'email' | 'url' | 'password';
     disabled?: boolean;
     // Атрибуты самого поля: role, aria-* для поля с подсказками (поиск Ctrl K).
     inputAttrs?: Record<string, string | boolean | undefined>;

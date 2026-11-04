@@ -1,7 +1,7 @@
 {
     "name": "@pixo/desktop",
     "description": "Настольное приложение Pixo Workspace (Tauri 2 + Vue 3)",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "private": true,
     "type": "module",
     "scripts": {
@@ -10,7 +10,8 @@
         "preview": "vite preview",
         "typecheck": "vue-tsc --noEmit -p tsconfig.json",
         "tauri": "tauri",
-        "test:e2e": "playwright test"
+        "test:e2e": "playwright test",
+        "release:mac": "bash release/mac.sh"
     },
     "dependencies": {
         "@codemirror/autocomplete": "^6.20.4",
@@ -27,6 +28,8 @@
         "@pixo/policy": "workspace:*",
         "@pixo/search": "workspace:*",
         "@tauri-apps/api": "^2.12.4",
+        "@tauri-apps/plugin-process": "^2.4.0",
+        "@tauri-apps/plugin-updater": "^2.14.1",
         "lucide-vue-next": "^0.577.0",
         "mermaid": "^12.3.0",
         "pinia": "^3.0.4",

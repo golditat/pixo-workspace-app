@@ -71,8 +71,10 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - **P-19** — PR #19 (`feat/P-19-search`, база — P-18).
 - **P-20** — PR #20 (`feat/P-20-policy`, база — P-19).
 - **P-21** — PR #21 (`feat/P-21-workspace-template`, база — P-20).
-- **P-22** — PR (`feat/P-22-access-screen`, база — P-21). Стек: после мёрджей — rebase на main.
-- Tauri build на macOS в #15/#16 трижды отменён без шагов — вероятно, кончились минуты macOS в Actions.
+- **P-22** — PR #22 (`feat/P-22-access-screen`, база — P-21), CI зелёный на 3 ОС.
+- **P-23** — PR (`feat/P-23-release`, база — P-22). Стек: после мёрджей — rebase на main. Это последняя
+  задача MVP; дальше — v1 (P-24…), начать с P-24 после гейта 2.
+- Tauri build на macOS в #15–#21 отменялся без шагов (раннеры не выдавались); в #22 снова прошёл.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
 - После `pnpm add` пакета, который vite берёт как необязательный peer (`yaml`, `tsx`), node_modules
@@ -404,3 +406,24 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - Демо-хостинг (`DemoAccess`): участники и MR !330 как на макете; «Утвердить» применяет MR к `access.yml`
   демо-хранилища. В демо `workspace.yml` подключён раздел `finance` (только запись; файлов нет) — решение
   P-05 «finance только в .aiignore» уточнено ради экрана 7. Пустой раздел в дереве не показывается.
+
+Решения P-23 (согласованы с пользователем: без сертификатов, обновления — GitLab pixo_pro, macOS — со
+своего Mac):
+
+- Гейт 2 (документ «Требования и этапы»): «вся команда 2 недели работает только в приложении, старый трекер
+  заморожен, нет блокирующих багов» — организационный; код даёт установку, подключение, обновления,
+  `docs/pilot.md` с чек-листом.
+- Первого запуска не было (только `localStorage`) — сделан в P-23: без него пилот невозможен. OAuth-
+  приложение не зарегистрировано, поэтому основной вход — токен доступа (`api`, `write_repository`),
+  проверяется `GET /user`, хранится в keychain. `Host::provider()` без client_id → `Provider::without_oauth`
+  (git и API работают, device flow — `NotConfigured`). Автор коммитов — `commit_email`/почта из GitLab.
+- Обновления: ключ minisign — `~/.tauri/pixo-workspace.key` (+ `.password`) у сопровождающего, открытый —
+  в `tauri.conf.json`. `createUpdaterArtifacts` только в `tauri.release.conf.json` (обычная сборка CI без
+  ключа не ломается). Адрес — `…/projects/pixo_pro%2Fworkspace-releases/packages/generic/pixo-workspace/latest/latest.json`
+  (проект релизов публичный, кода в нём нет). Имена файлов в пакете — без пробелов.
+- `latest.json` той же версии дополняется платформами (CI — Windows/Linux, Mac — darwin, в любом порядке).
+  Файлы выкладываются раньше `latest.json`.
+- Секреты GitHub (`TAURI_SIGNING_PRIVATE_KEY`, `…_PASSWORD`, `GITLAB_RELEASES_TOKEN`) ставит
+  пользователь — запись секретов из сессии запрещена правилами.
+- Сертификаты Apple/Windows — позже: шаги добавятся в `release.yml` и `release/mac.sh`.
+- Скрипты релиза — `.ts` без относительных импортов, запускаются `node` напрямую (Node 24+).

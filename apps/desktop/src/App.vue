@@ -12,6 +12,7 @@ import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import BoardView from './board/BoardView.vue';
+import ConnectView from './connect/ConnectView.vue';
 import CompareDialog from './files/CompareDialog.vue';
 import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
@@ -37,6 +38,7 @@ import { useNotificationsStore } from './stores/notifications';
 import { useSearchStore } from './stores/search';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
+import { useUpdatesStore } from './stores/updates';
 import { useWorkspaceStore } from './stores/workspace';
 import ConflictDialog from './sync/ConflictDialog.vue';
 import type { SyncTone } from './sync/types';
@@ -54,6 +56,12 @@ const list = useListStore();
 const importer = useImportStore();
 const search = useSearchStore();
 const access = useAccessStore();
+const updates = useUpdatesStore();
+
+/** Пространство подключено — перезапуск интерфейса с новыми настройками. */
+function reload(): void {
+    window.location.reload();
+}
 watch(section, (next) => {
     if (next === 'settings') void access.load();
 });
@@ -158,6 +166,7 @@ watch(
     () => (taskSource.value = false),
 );
 onMounted(async () => {
+    updates.start();
     sync.start();
     // Правка файлов из дерева — коммит по бездействию и счётчик на кнопке синхронизации.
     workspace.onChange = () => {
@@ -349,9 +358,35 @@ const syncTone = computed<SyncTone>(() => {
             </AppHeader>
         </template>
         <div
-            v-if="sync.notices.length > 0"
+            v-if="sync.notices.length > 0 || updates.available || updates.error"
             class="app__notices"
         >
+            <PxBanner
+                v-if="updates.available"
+                tone="info"
+                closable
+                @close="updates.dismiss"
+            >
+                <span class="app__update">
+                    Доступна версия {{ updates.available.version }}.
+                    <template v-if="updates.progress !== null">
+                        Скачиваем{{ updates.progress > 0 ? ` — ${updates.progress} %` : '' }}…
+                    </template>
+                    <PxButton
+                        v-else
+                        size="sm"
+                        @click="updates.install"
+                    >
+                        Обновить и перезапустить
+                    </PxButton>
+                </span>
+            </PxBanner>
+            <PxBanner
+                v-if="updates.error"
+                tone="danger"
+            >
+                {{ updates.error }}
+            </PxBanner>
             <PxBanner
                 v-for="(notice, index) in sync.notices"
                 :key="`${index}-${notice}`"
@@ -506,19 +541,10 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </PxEmptyState>
-        <PxEmptyState
+        <ConnectView
             v-else
-            title="Пространство не подключено"
-            text="Подключение репозитория появится в следующих версиях."
-        >
-            <template #icon>
-                <FileText
-                    :size="24"
-                    :stroke-width="2"
-                    aria-hidden="true"
-                />
-            </template>
-        </PxEmptyState>
+            @connected="reload"
+        />
         <CompareDialog
             :comparison="comparison"
             @close="comparison = null"
@@ -572,6 +598,13 @@ const syncTone = computed<SyncTone>(() => {
 .app__document > .document-view {
     flex: 1 1 0;
     min-width: 0;
+}
+
+.app__update {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-12);
+    align-items: center;
 }
 
 .app__notices {

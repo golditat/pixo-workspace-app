@@ -24,3 +24,11 @@ export function loadWorkspaceConfig(
         return null;
     }
 }
+
+/** Запомнить подключённое пространство (первый запуск, M1 п. 1). */
+export function saveWorkspaceConfig(
+    config: WorkspaceConfig,
+    storage: Pick<Storage, 'setItem'> = window.localStorage,
+): void {
+    storage.setItem(WORKSPACE_KEY, JSON.stringify(config));
+}

@@ -1,0 +1,72 @@
+# Релиз Pixo Workspace: сборка Windows и Linux, подпись обновлений, публикация в GitLab
+# (пакеты проекта релизов) и latest.json для автообновления. macOS собирается на своём Mac:
+# pnpm release:mac (раннеры macOS не берём — см. CLAUDE.md).
+#
+# Запуск: тег vX.Y.Z, совпадающий с версией в apps/desktop/src-tauri/tauri.conf.json.
+# Секреты репозитория:
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD — ключ подписи обновлений;
+#   GITLAB_RELEASES_TOKEN — токен проекта релизов в GitLab (api).
+name: Release
+
+on:
+    push:
+        tags: ['v*']
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Сборка (${{ matrix.os }})
+        strategy:
+            fail-fast: true
+            matrix:
+                os: [windows-latest, ubuntu-22.04]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v5
+            - name: Системные библиотеки для WebKitGTK
+              if: matrix.os == 'ubuntu-22.04'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
+            - uses: pnpm/action-setup@v4
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+                  cache: pnpm
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri -> target
+            - run: pnpm install --frozen-lockfile
+            - name: Версия тега = версия приложения
+              shell: bash
+              run: node -e "const v=require('./apps/desktop/src-tauri/tauri.conf.json').version; if ('v'+v !== process.env.GITHUB_REF_NAME) { console.error('Тег', process.env.GITHUB_REF_NAME, 'а версия', v); process.exit(1) }"
+            - name: Сборка с подписью обновлений
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+              run: pnpm --filter @pixo/desktop tauri build --config src-tauri/tauri.release.conf.json
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: bundle-${{ matrix.os }}
+                  path: apps/desktop/src-tauri/target/release/bundle
+                  retention-days: 7
+
+    publish:
+        name: Публикация в GitLab
+        needs: build
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 24
+            - uses: actions/download-artifact@v4
+              with:
+                  path: bundles
+            - name: Файлы и latest.json
+              env:
+                  GITLAB_RELEASES_TOKEN: ${{ secrets.GITLAB_RELEASES_TOKEN }}
+              run: node apps/desktop/release/publish.ts --dir bundles --version "$GITHUB_REF_NAME"

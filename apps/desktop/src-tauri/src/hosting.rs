@@ -132,6 +132,66 @@ pub fn open_merge_request(
     }
 }
 
+/// Кто вошёл: логин, имя и почта для подписи коммитов.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostingUser {
+    pub login: String,
+    pub name: String,
+    pub email: String,
+}
+
+/// Проект, доступный человеку, — для выбора репозитория данных при подключении.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostingProject {
+    pub path: String,
+    pub name: String,
+    pub url: String,
+}
+
+/// Текущий пользователь по токену. GitLab отдаёт почту для коммитов (`commit_email`) или основную.
+pub fn current_user(api: &str, token: &Secret) -> Result<HostingUser> {
+    let user = gitlab_call(api, token, "GET", "/user", None)?;
+    let text = |key: &str| user[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let login = text("username").ok_or_else(|| Error::Http("хостинг не вернул логин".into()))?;
+    Ok(HostingUser {
+        name: text("name").unwrap_or_else(|| login.clone()),
+        email: text("commit_email")
+            .or_else(|| text("public_email"))
+            .or_else(|| text("email"))
+            .unwrap_or_else(|| format!("{login}@users.noreply.gitlab.com")),
+        login,
+    })
+}
+
+/// Проекты, где человек участник; `search` — по имени.
+pub fn member_projects(api: &str, token: &Secret, search: &str) -> Result<Vec<HostingProject>> {
+    let query: String = search
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+        .collect::<String>()
+        .replace(' ', "%20");
+    let endpoint =
+        format!("/projects?membership=true&simple=true&order_by=last_activity_at&per_page=50&search={query}");
+    let list = gitlab_call(api, token, "GET", &endpoint, None)?;
+    Ok(list
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|p| {
+                    Some(HostingProject {
+                        path: p["path_with_namespace"].as_str()?.to_owned(),
+                        name: p["name"].as_str()?.to_owned(),
+                        url: p["http_url_to_repo"].as_str()?.to_owned(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
 /// Можно ли вызвать этот адрес API от имени человека: читать — проекты и пользователей,
 /// менять — только свой проект. Защита на случай, если в интерфейс попадёт чужой код.
 pub fn allowed_endpoint(method: &str, endpoint: &str, own_project: &str) -> bool {

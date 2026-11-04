@@ -13,6 +13,8 @@ use std::sync::Arc;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(commands::AppState::new(Arc::new(keychain::KeyringStore::new())))
         .invoke_handler(tauri::generate_handler![
             commands::auth_start,
@@ -43,6 +45,10 @@ pub fn run() {
             commands::repo_outgoing,
             commands::hosting_api,
             commands::repo_project,
+            commands::auth_oauth_available,
+            commands::auth_token,
+            commands::auth_user,
+            commands::hosting_projects,
             commands::repo_move,
             commands::repo_remove,
         ])
