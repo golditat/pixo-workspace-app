@@ -66,7 +66,16 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - **P-14** — PR #14 (`feat/P-14-task-card`, база — P-13), CI зелёный.
 - **P-15** — PR #15 (`feat/P-15-comments-notifications`, база — P-14).
 - **P-16** — PR #16 (`feat/P-16-board`, база — P-15).
-- **P-17** — PR (`feat/P-17-task-list`, база — P-16). Стек: после мёрджей — rebase на main.
+- **P-17** — PR #17 (`feat/P-17-task-list`, база — P-16).
+- **P-18** — в работе, ветка `feat/P-18-import` (база — P-17), не запушена. Ответы пользователя: трекер
+  Pixo — Jira, CSV-выгрузка; `external_id` добавить в схему задачи в P-18; результат — ветка + MR через
+  API (GitLab и GitHub). Сделано (WIP-коммит): Rust `commit_to_branch`, `push_branch`, `origin_url`,
+  `hosting.rs` (`project_path`, `api_base`, `open_merge_request`), команда `repo_propose`; scope GitLab
+  → `api write_repository`. Осталось: тесты Rust (mockito, как tests/auth.rs), core `import/` (CSV-парсер
+  с повторяющимися колонками Jira, сопоставление полей/статусов/типов/людей, wiki→Markdown, комментарии,
+  `external_id` в схеме + JSON Schema), фикстура `fixtures/import/jira-pixo.csv` (выдуманная), мастер
+  в интерфейсе (файл → сопоставление → предпросмотр 20 → MR), e2e, CHANGELOG, PR.
+- Tauri build на macOS в #15/#16 трижды отменён без шагов — вероятно, кончились минуты macOS в Actions.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
 - После `pnpm add` пакета, который vite берёт как необязательный peer (`yaml`, `tsx`), node_modules

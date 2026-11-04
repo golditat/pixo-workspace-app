@@ -43,8 +43,9 @@ impl Provider {
                 .trim_end_matches('/')
                 .to_owned(),
             client_id,
-            // read_api — список репозиториев и защита веток, write_repository — push.
-            scopes: "read_api write_repository".into(),
+            // api — MR для импорта и изменений на утверждение (read_api этого не умеет),
+            // write_repository — push.
+            scopes: "api write_repository".into(),
         })
     }
 

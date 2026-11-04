@@ -712,6 +712,81 @@ impl Repo {
         Ok(RebaseOutcome::Rebased { commits })
     }
 
+    /// Коммит файлов в новую ветку от `origin/main`, без рабочей копии и без `main`:
+    /// импорт и предложения на утверждение (M8, «Отказ по правам»). `None` — удалить файл.
+    /// Возвращает хэш коммита.
+    pub fn commit_to_branch(
+        &self,
+        branch: &str,
+        files: &[(String, Option<String>)],
+        message: &str,
+        author: &Author,
+    ) -> Result<String> {
+        let refname = branch_ref(branch)?;
+        let base = self.upstream_oid()?.ok_or(Error::NoUpstream)?;
+        let parent = self.repo.find_commit(base)?;
+        let mut update = git2::build::TreeUpdateBuilder::new();
+        for (path, text) in files {
+            let relative = checked_path(path)?;
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            match text {
+                Some(text) => {
+                    let blob = self.repo.blob(text.as_bytes())?;
+                    update.upsert(&relative, blob, git2::FileMode::Blob);
+                }
+                None => {
+                    update.remove(&relative);
+                }
+            }
+        }
+        let tree_id = update.create_updated(&self.repo, &parent.tree()?)?;
+        let tree = self.repo.find_tree(tree_id)?;
+        let signature = author.signature()?;
+        let oid = self
+            .repo
+            .commit(None, &signature, &signature, message, &tree, &[&parent])?;
+        if self.repo.find_reference(&refname).is_ok() {
+            return Err(Error::Other(format!("Ветка {branch} уже есть")));
+        }
+        self.repo.reference(&refname, oid, false, "propose")?;
+        Ok(oid.to_string())
+    }
+
+    /// Отправляет ветку в `origin` под тем же именем (новая ветка для MR).
+    pub fn push_branch(&self, branch: &str, credentials: Option<&GitCredentials>) -> Result<PushOutcome> {
+        let refname = branch_ref(branch)?;
+        let attempts = Cell::new(0);
+        let rejected: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        let mut callbacks = callbacks(credentials, &attempts);
+        callbacks.push_update_reference(|_refname, status| {
+            if let Some(message) = status {
+                *rejected.borrow_mut() = Some(message.to_owned());
+            }
+            Ok(())
+        });
+        let mut options = PushOptions::new();
+        options.remote_callbacks(callbacks);
+        let mut remote = self.repo.find_remote(REMOTE)?;
+        let result = remote.push(&[format!("{refname}:{refname}")], Some(&mut options));
+        drop(options);
+        match result {
+            Err(error) => Err(network(error)),
+            Ok(()) => Ok(match rejected.into_inner() {
+                Some(reason) => PushOutcome::Rejected { reason },
+                None => PushOutcome::Pushed,
+            }),
+        }
+    }
+
+    /// Адрес `origin` — по нему ищется проект на хостинге для MR.
+    pub fn origin_url(&self) -> Result<String> {
+        let remote = self.repo.find_remote(REMOTE)?;
+        remote
+            .url()
+            .map(str::to_owned)
+            .map_err(|_| Error::Other("У origin нет адреса".into()))
+    }
+
     /// Отправляет `main` в `origin/main`.
     pub fn push(&self, credentials: Option<&GitCredentials>) -> Result<PushOutcome> {
         let attempts = Cell::new(0);
@@ -791,6 +866,22 @@ fn network(error: git2::Error) -> Error {
 }
 
 /// Путь от корня рабочей копии без `..` и абсолютных частей.
+/// `refs/heads/<ветка>` с проверкой имени: только безопасные символы, без `..` и `main`.
+fn branch_ref(branch: &str) -> Result<String> {
+    let valid = !branch.is_empty()
+        && branch != BRANCH
+        && !branch.contains("..")
+        && !branch.starts_with('/')
+        && !branch.ends_with('/')
+        && branch
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'));
+    if !valid {
+        return Err(Error::Other(format!("Недопустимое имя ветки: {branch}")));
+    }
+    Ok(format!("refs/heads/{branch}"))
+}
+
 fn checked_path(path: &str) -> Result<PathBuf> {
     let relative = Path::new(path);
     if path.is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {

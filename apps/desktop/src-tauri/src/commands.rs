@@ -186,6 +186,52 @@ pub async fn repo_push(path: PathBuf, host: Host, state: State<'_, AppState>) ->
     blocking(move || Repo::open(&path)?.push(Some(&credentials))).await
 }
 
+/// Ветка от `origin/main` с файлами, push и MR/PR — импорт (M8) и изменения на утверждение.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn repo_propose(
+    path: PathBuf,
+    host: Host,
+    branch: String,
+    files: Vec<(String, Option<String>)>,
+    message: String,
+    author_name: String,
+    author_email: String,
+    title: String,
+    description: String,
+    state: State<'_, AppState>,
+) -> Result<crate::hosting::MergeRequest> {
+    let provider = host.provider()?;
+    let credentials = credentials(&host, state.store.as_ref())?;
+    let author = Author {
+        name: author_name,
+        email: author_email,
+    };
+    blocking(move || {
+        let repo = Repo::open(&path)?;
+        repo.fetch(Some(&credentials))?;
+        repo.commit_to_branch(&branch, &files, &message, &author)?;
+        if let PushOutcome::Rejected { reason } = repo.push_branch(&branch, Some(&credentials))? {
+            return Err(Error::Http(format!("push ветки {branch} отклонён: {reason}")));
+        }
+        let project = crate::hosting::project_path(&repo.origin_url()?)?;
+        let draft = crate::hosting::MergeRequestDraft {
+            source: branch,
+            target: "main".into(),
+            title,
+            description,
+        };
+        crate::hosting::open_merge_request(
+            provider.kind,
+            &crate::hosting::api_base(&provider),
+            &credentials.token,
+            &project,
+            &draft,
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn repo_changes(path: PathBuf) -> Result<Vec<ChangedFile>> {
     blocking(move || Repo::open(&path)?.changes()).await
