@@ -1,3 +1,4 @@
+export * from './docs';
 export * from './editor';
 export * from './format';
 export * from './links';

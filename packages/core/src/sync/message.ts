@@ -125,3 +125,9 @@ export function describeRemove(path: string): string {
     const scope = path.startsWith('docs/') ? 'docs' : (path.split('/')[0] ?? 'files');
     return `${scope}: delete ${shortPath(path)}`;
 }
+
+/** Первая строка коммита для «Вернуть эту версию»: `docs: revert payouts/sbp-spec to 1a2b3c4`. */
+export function describeRevert(path: string, commit: string): string {
+    const scope = path.startsWith('docs/') ? 'docs' : (path.split('/')[0] ?? 'files');
+    return `${scope}: revert ${shortPath(path)} to ${commit.slice(0, 7)}`;
+}

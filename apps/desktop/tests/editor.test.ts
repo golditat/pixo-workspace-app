@@ -142,7 +142,8 @@ describe('режим «Просмотр»', () => {
         expect(dom.querySelector('.cm-inline-code')).not.toBeNull();
         expect(dom.querySelector('.cm-md-link')?.textContent).toBe('ссылка');
         expect(dom.textContent).toContain('[ПЛЕЙСХОЛДЕР]');
-        expect(dom.querySelector('.cm-code-block')).not.toBeNull();
+        // Блок ```mermaid в просмотре — схема, а не код (P-13).
+        expect(dom.querySelector('.cm-mermaid')).not.toBeNull();
         editor.unmount();
     });
 

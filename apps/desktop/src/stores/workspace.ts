@@ -4,6 +4,7 @@ import {
     deleteImpact,
     describeMove,
     describeRemove,
+    describeRevert,
     DOC_FIELD_ORDER,
     findTrail,
     FOLDER_NOTE,
@@ -19,14 +20,19 @@ import {
     planMove,
     planRename,
     serializeMarkdown,
+    type StatusInfo,
+    statusInfo,
     taskFromSelection,
+    taskLabel,
     type TreeEntry,
     type TreeNode,
+    workspaceStatuses,
 } from '@pixo/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
+import type { HistoryEntry } from '../files/types';
 import { demoWorkspace, TauriWorkspace, type WorkspacePort } from '../files/workspace-port';
 import { loadWorkspaceConfig } from '../sync/workspace-config';
 
@@ -96,6 +102,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             : new Map<string, string>();
         await loadSections();
         members.value = memberOptions(next ? await next.read('access.yml') : null);
+        statuses.value = workspaceStatuses(next ? await next.read('workspace.yml') : null);
+        agentNames.value = await loadAgentNames(next);
+        if (selected.value) await loadHistory(selected.value);
         if (selected.value && !paths.value.has(selected.value)) selected.value = null;
     }
 
@@ -113,7 +122,86 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const openText = ref<string | null>(null);
     watch(selected, async (path) => {
         openText.value = path && port.value ? await port.value.read(path) : null;
+        await loadHistory(path);
     });
+
+    /** Статусы задач из workspace.yml — подписи и тона бейджей. */
+    const statuses = ref<StatusInfo[]>([]);
+    /** Агент → имя из его конфига: «Агент сводок». */
+    const agentNames = ref<Record<string, string>>({});
+    /** История открытого файла, новые сверху. */
+    const history = ref<HistoryEntry[]>([]);
+
+    async function loadAgentNames(source: WorkspacePort | null): Promise<Record<string, string>> {
+        if (!source) return {};
+        const files = entries.value
+            .filter((e) => /^agents\/[^/]+\.yml$/.test(e.path))
+            .map((e) => e.path);
+        const names: Record<string, string> = {};
+        for (const [path, text] of await source.readMany(files)) {
+            const parsed = parseYaml(text);
+            const name = parsed.success ? parsed.file.data.name : undefined;
+            if (typeof name === 'string')
+                names[path.slice('agents/'.length, -'.yml'.length)] = name;
+        }
+        return names;
+    }
+
+    async function loadHistory(path: string | null): Promise<void> {
+        history.value = path && port.value ? await port.value.history(path, 50) : [];
+    }
+
+    /** Правая панель (M2): связанные задачи — карточки со статусом. */
+    const linkedTasks = computed(() => {
+        if (!selected.value) return [];
+        return graph.value.linkedTasks(selected.value).map((path) => {
+            const parsed = parseMarkdown(texts.value.get(path) ?? '');
+            const data = parsed.success ? parsed.file.data : {};
+            return {
+                path,
+                id: taskLabel(data.id),
+                title: typeof data.title === 'string' ? data.title : path,
+                status: statusInfo(data.status, statuses.value),
+            };
+        });
+    });
+
+    /** Правая панель: обратные ссылки из документов и спринтов (задачи — в «Связанных задачах»). */
+    const backlinkItems = computed(() => {
+        if (!selected.value) return [];
+        return graph.value
+            .backlinks(selected.value)
+            .filter(({ source }) => !source.startsWith('tasks/'))
+            .map(({ source }) => ({
+                path: source,
+                label: source.startsWith('sprints/')
+                    ? `Спринт ${source.slice('sprints/'.length, -3)}`
+                    : labelOf(source),
+            }));
+    });
+
+    /** Кто сделал запись истории: агент — по имени из конфига, человек — по имени в git. */
+    function historyAuthor(entry: HistoryEntry): string {
+        if (entry.agent) return agentNames.value[entry.agent] ?? `Агент ${entry.agent}`;
+        return entry.author;
+    }
+
+    /** «Сравнить»: версия из истории и текущий текст. */
+    async function compareWith(entry: HistoryEntry): Promise<{ before: string; after: string }> {
+        const before = (await port.value?.readAtCommit(entry.commit, entry.path)) ?? '';
+        return { before, after: openText.value ?? '' };
+    }
+
+    /** «Вернуть эту версию»: текст из истории — в файл, отдельным коммитом. */
+    async function revert(entry: HistoryEntry): Promise<void> {
+        const path = selected.value;
+        if (!port.value || !path) return;
+        const text = (await port.value.readAtCommit(entry.commit, entry.path)) ?? '';
+        await port.value.write(path, text);
+        openText.value = text;
+        onGroup.value({ paths: [path], summary: describeRevert(path, entry.commit) });
+        await changed();
+    }
 
     /** Переход по ссылке `[[…]]`. `false` — цели нет. */
     function openLink(target: string): boolean {
@@ -308,6 +396,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         graph,
         lastRewrite,
         members,
+        statuses,
+        history,
+        linkedTasks,
+        backlinkItems,
+        historyAuthor,
+        compareWith,
+        revert,
         links,
         resolve,
         openText,
