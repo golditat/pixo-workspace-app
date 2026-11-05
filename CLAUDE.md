@@ -74,7 +74,9 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - **P-22** — PR #22 (`feat/P-22-access-screen`, база — P-21), CI зелёный на 3 ОС.
 - **P-23** — PR #23 (`feat/P-23-release`, база — P-22), CI зелёный. Последняя задача MVP; стек после
   мёрджей — rebase на main.
-- **P-24** — PR #24 (`feat/P-24-embeddings`, база — P-23). Первая задача v1.
+- **P-24** — PR #24 (`feat/P-24-embeddings`, база — P-23). Первая задача v1. CI 05.11 не стартовал: GitHub
+  «recent account payments have failed or your spending limit needs to be increased» — после
+  оплаты перезапустить `gh run rerun <id>`; локально всё зелёное.
 - Tauri build на macOS в #15–#21 отменялся без шагов (раннеры не выдавались); в #22 снова прошёл.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
