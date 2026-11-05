@@ -64,6 +64,9 @@
 2. Ключ подписи обновлений — `~/.tauri/pixo-workspace.key` (+ `.password`) у сопровождающего;
    в секретах GitHub — `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Открытый
    ключ — в `apps/desktop/src-tauri/tauri.conf.json`. **Потеря ключа = вручную переустановить у всех.**
+3. Зеркало модели смыслового поиска: `GITLAB_RELEASES_TOKEN=… pnpm release:model` — ~140 МБ с Hugging
+   Face в пакет `model-Xenova__multilingual-e5-small` того же проекта. Без зеркала приложение качает
+   модель с Hugging Face; повторять — только при смене модели.
 
 Каждая версия:
 

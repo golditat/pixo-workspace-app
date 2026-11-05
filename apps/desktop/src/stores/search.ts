@@ -1,22 +1,34 @@
 import type { SearchResult } from '@pixo/search';
+import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
 
 import { currentIdentity } from '../identity';
 import { createSearchClient, type SearchClient } from '../search/client';
+import type { SemanticStatus } from '../search/protocol';
 import { useWorkspaceStore } from './workspace';
 
 /** Пауза после ввода перед поиском. */
 const DEBOUNCE_MS = 80;
 
 /**
+ * Смысловой поиск включён в приложении; в веб-сборке (dev, e2e) — только с `?semantic=1`, чтобы
+ * тесты не качали модель на 140 МБ.
+ */
+export function semanticWanted(): boolean {
+    return isTauri() || new URLSearchParams(globalThis.location?.search ?? '').has('semantic');
+}
+
+/**
  * Поиск Ctrl K (M5): индекс строится в воркере при первой загрузке пространства, дальше получает
- * только изменённые файлы — после правок и после каждой синхронизации (pull).
+ * только изменённые файлы — после правок и после каждой синхронизации (pull). Модель смыслового
+ * поиска качается в фоне; до её готовности — полнотекст.
  */
 export const useSearchStore = defineStore('search', () => {
     const workspace = useWorkspaceStore();
     const query = ref('');
     const result = shallowRef<SearchResult | null>(null);
+    const semantic = ref<SemanticStatus>({ state: 'off' });
     let client: SearchClient | null = null;
     let indexed = new Map<string, string>();
 
@@ -26,7 +38,12 @@ export const useSearchStore = defineStore('search', () => {
             if (texts.size === 0 && indexed.size === 0) return;
             if (!client) {
                 client = createSearchClient();
+                client.onStatus((status) => {
+                    semantic.value = status;
+                });
+                client.setAiIgnore(workspace.aiIgnore);
                 client.build(texts);
+                if (semanticWanted()) client.enableSemantic();
             } else {
                 const changes = new Map<string, string | null>();
                 for (const [path, text] of texts)
@@ -58,6 +75,11 @@ export const useSearchStore = defineStore('search', () => {
         if (ticket === latest) result.value = found;
     }
 
+    watch(
+        () => workspace.aiIgnore,
+        (text) => client?.setAiIgnore(text),
+    );
+
     watch(query, () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => void run(), DEBOUNCE_MS);
@@ -68,5 +90,5 @@ export const useSearchStore = defineStore('search', () => {
         result.value = null;
     }
 
-    return { query, result, clear };
+    return { query, result, semantic, clear };
 });

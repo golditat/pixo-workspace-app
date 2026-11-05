@@ -1,0 +1,194 @@
+{
+    "description": "30 эталонных вопросов к fixtures/workspace-demo (M5): нужный файл — в первой пятёрке. Вопросы перефразированы, чтобы проверять смысловой поиск, а не совпадение слов.",
+    "questions": [
+        {
+            "question": "Сколько процентов платформа забирает себе, если у исполнителя нет подписки?",
+            "expect": [
+                "docs/payouts/commission.md",
+                "docs/payouts/sbp-spec.md"
+            ]
+        },
+        {
+            "question": "Что происходит, если заказчик молчит и не принимает работу несколько дней?",
+            "expect": [
+                "docs/safe-deal/spec.md",
+                "tasks/TASK-0147.md"
+            ]
+        },
+        {
+            "question": "Через какое время повторяем перевод, если банк вернул ошибку?",
+            "expect": [
+                "docs/adr/ADR-007-payout-provider.md"
+            ]
+        },
+        {
+            "question": "Почему решили работать с одним провайдером для перечислений исполнителям?",
+            "expect": [
+                "docs/adr/ADR-007-payout-provider.md"
+            ]
+        },
+        {
+            "question": "Как исполнитель получает деньги по номеру мобильного?",
+            "expect": [
+                "docs/payouts/sbp-spec.md",
+                "tasks/TASK-0142.md"
+            ]
+        },
+        {
+            "question": "Проверка, что фамилия получателя в банке совпадает с анкетой на сайте",
+            "expect": [
+                "docs/payouts/requisites.md",
+                "tasks/TASK-0139.md"
+            ]
+        },
+        {
+            "question": "Кто разбирает спор между заказчиком и исполнителем?",
+            "expect": [
+                "docs/mediation/claims.md"
+            ]
+        },
+        {
+            "question": "Останавливается ли отсчёт автоматической приёмки, если клиент пожаловался?",
+            "expect": [
+                "docs/mediation/claims.md",
+                "docs/safe-deal/spec.md"
+            ]
+        },
+        {
+            "question": "Из каких частей состоит система: фронт, бэк, база данных",
+            "expect": [
+                "docs/architecture/overview.md"
+            ]
+        },
+        {
+            "question": "Что такое акт в нашей терминологии?",
+            "expect": [
+                "docs/glossary.md"
+            ]
+        },
+        {
+            "question": "Какие метки можно ставить задачам?",
+            "expect": [
+                "docs/glossary.md"
+            ]
+        },
+        {
+            "question": "Итоги рабочего дня 28 октября",
+            "expect": [
+                "docs/daily/2026-10-28.md"
+            ]
+        },
+        {
+            "question": "Копейки в документе о приёмке расходятся с банковской выпиской",
+            "expect": [
+                "tasks/TASK-0161.md",
+                "tasks/TASK-0162.md"
+            ]
+        },
+        {
+            "question": "Скачать подписанный документ о приёмке файлом PDF",
+            "expect": [
+                "tasks/TASK-0160.md"
+            ]
+        },
+        {
+            "question": "Оповещение в мессенджер, когда клиент недоволен работой",
+            "expect": [
+                "tasks/TASK-0155.md"
+            ]
+        },
+        {
+            "question": "Запоминать найденных специалистов, чтобы подбор не считался заново",
+            "expect": [
+                "tasks/TASK-0151.md"
+            ]
+        },
+        {
+            "question": "Обновить криптографию до проверки безопасности",
+            "expect": [
+                "tasks/TASK-0158.md"
+            ]
+        },
+        {
+            "question": "Убрать проценты комиссии из исходного кода в настройки",
+            "expect": [
+                "tasks/TASK-0159.md"
+            ]
+        },
+        {
+            "question": "Перенос задач из прежнего таск-трекера",
+            "expect": [
+                "tasks/TASK-0131.md"
+            ]
+        },
+        {
+            "question": "Описание полей задачи, чтобы редактор подсказывал их",
+            "expect": [
+                "tasks/TASK-0133.md"
+            ]
+        },
+        {
+            "question": "Общие инструкции для ИИ-агентов в корне репозитория",
+            "expect": [
+                "tasks/TASK-0136.md"
+            ]
+        },
+        {
+            "question": "Шаблон для записи архитектурных решений",
+            "expect": [
+                "tasks/TASK-0144.md"
+            ]
+        },
+        {
+            "question": "Медиатору нужно искать сообщения в переписке по проекту",
+            "expect": [
+                "tasks/TASK-0163.md"
+            ]
+        },
+        {
+            "question": "Сколько получит исполнитель со сделки на 300 тысяч рублей?",
+            "expect": [
+                "docs/payouts/commission.md"
+            ]
+        },
+        {
+            "question": "Какой максимальный размер одной выплаты?",
+            "expect": [
+                "docs/payouts/sbp-spec.md"
+            ]
+        },
+        {
+            "question": "Что делать, если банк получателя не поддерживает систему быстрых платежей?",
+            "expect": [
+                "docs/payouts/sbp-spec.md",
+                "docs/payouts/requisites.md"
+            ]
+        },
+        {
+            "question": "Хранятся ли платёжные данные исполнителей в зашифрованном виде?",
+            "expect": [
+                "docs/payouts/requisites.md",
+                "tasks/TASK-0158.md"
+            ]
+        },
+        {
+            "question": "Какая цель у двадцать второго спринта?",
+            "expect": [
+                "sprints/2026-S22.md"
+            ]
+        },
+        {
+            "question": "Напоминание клиенту за сутки до автоматического подписания",
+            "expect": [
+                "docs/safe-deal/spec.md",
+                "tasks/TASK-0147.md"
+            ]
+        },
+        {
+            "question": "Заказчик заранее блокирует деньги до сдачи работы",
+            "expect": [
+                "docs/safe-deal/spec.md"
+            ]
+        }
+    ]
+}

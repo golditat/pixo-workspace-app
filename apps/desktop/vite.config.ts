@@ -11,6 +11,10 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
     plugins: [vue()],
+    resolve: {
+        // Смысловому поиску хватает WASM на процессоре: сборка WebGPU тянет ещё 27 МБ wasm.
+        alias: [{ find: /^onnxruntime-web\/webgpu$/, replacement: 'onnxruntime-web/wasm' }],
+    },
     define: { __APP_VERSION__: JSON.stringify(version) },
     clearScreen: false,
     server: {
@@ -23,6 +27,8 @@ export default defineConfig({
         fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] },
     },
     envPrefix: ['VITE_', 'TAURI_ENV_'],
+    // Воркер поиска грузит модель динамическим импортом — нужен формат ES (у IIFE нет чанков).
+    worker: { format: 'es' },
     build: {
         target: 'es2022',
         sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),

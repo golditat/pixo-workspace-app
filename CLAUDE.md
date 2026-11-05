@@ -72,8 +72,9 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - **P-20** — PR #20 (`feat/P-20-policy`, база — P-19).
 - **P-21** — PR #21 (`feat/P-21-workspace-template`, база — P-20).
 - **P-22** — PR #22 (`feat/P-22-access-screen`, база — P-21), CI зелёный на 3 ОС.
-- **P-23** — PR (`feat/P-23-release`, база — P-22). Стек: после мёрджей — rebase на main. Это последняя
-  задача MVP; дальше — v1 (P-24…), начать с P-24 после гейта 2.
+- **P-23** — PR #23 (`feat/P-23-release`, база — P-22), CI зелёный. Последняя задача MVP; стек после
+  мёрджей — rebase на main.
+- **P-24** — PR #24 (`feat/P-24-embeddings`, база — P-23). Первая задача v1.
 - Tauri build на macOS в #15–#21 отменялся без шагов (раннеры не выдавались); в #22 снова прошёл.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
@@ -427,3 +428,29 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
   пользователь — запись секретов из сессии запрещена правилами.
 - Сертификаты Apple/Windows — позже: шаги добавятся в `release.yml` и `release/mac.sh`.
 - Скрипты релиза — `.ts` без относительных импортов, запускаются `node` напрямую (Node 24+).
+
+Решения P-24 (согласовано с пользователем: модель скачивается при первом запуске):
+
+- Модель — `Xenova/multilingual-e5-small` q8 (384 измерения, префиксы `query:`/`passage:`), библиотека
+  `@huggingface/transformers` 4.3.2; в Node — onnxruntime-node, в приложении — WASM в воркере поиска.
+  `onnxruntime-web/webgpu` подменён на `/wasm` (alias в vite): иначе ещё 27 МБ wasm в сборке.
+  WASM — из сборки приложения (`wasmPaths`), не CDN; `useWasmCache: false` (blob-URL не нужен CSP).
+- Скачивание: `env.fetch = mirrorFetch(...)` — сначала GitLab
+  `…/packages/generic/model-Xenova__multilingual-e5-small/main/onnx__model_quantized.onnx` (`/` → `__`),
+  первый отказ — дальше всё с Hugging Face. Зеркало заливает `pnpm release:model` (токен
+  `GITLAB_RELEASES_TOKEN`); пока проекта нет, GitLab отвечает 401 и всё идёт с HF.
+- Модель и векторы — IndexedDB `pixo-semantic` (Cache API в окне Tauri есть не везде). Ключ вектора —
+  модель + текст фрагмента (`vectorKey`): правка файла пересчитывает только его фрагменты.
+- Фрагмент для модели — название + заголовок + текст, до 1 500 символов. Векторный индекс — перебор
+  (нормированные векторы, скалярное произведение). Слияние — RRF k = 60 по 50 лучшим из каждого списка.
+- `.aiignore` — по правилам .gitignore (`/` в начале — от корня, без `/` — на любой глубине, `/` в
+  конце — папка; `!` не поддерживается). Закрытые пути без векторов, полнотекстом находятся.
+  Приложение читает `.aiignore` в `workspace.aiIgnore`.
+- Модель включается только в Tauri; в веб-сборке — `?semantic=1` (e2e модель не качают). Без модели,
+  при ошибке и пока она грузится — полнотекст, `SearchResult.mode` = `fulltext | hybrid`.
+- Вызовы модели в воркере — по одному (`serialEmbedder`), векторы — пачками по 8: запрос человека
+  ждёт не дольше одной пачки. Правка во время подсчёта — `shouldStop` и новый круг.
+- Тест критерия — настоящая модель (`packages/search/tests/semantic.test.ts`), кэш
+  `node_modules/.cache/pixo-models` (в CI — `actions/cache`). Проверено в Chromium: первая загрузка
+  ~40 с, перезапуск — 1,5 с без сети. В окне Tauri (WKWebView, WebKitGTK) вживую не проверялось.
+- Промахи эталона: «Что такое акт…» и «Какие метки…» (ждут `docs/glossary.md`).

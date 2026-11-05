@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import type { SearchResult } from '@pixo/search';
-import { FileText, ListChecks, Search } from 'lucide-vue-next';
+import { FileText, ListChecks, Search, Sparkles } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from 'vue';
 
 import { PxInput, PxKbd } from '../ui';
+import type { SemanticStatus } from './protocol';
+import { semanticLabel } from './semantic-label';
 
 // Поиск Ctrl K (M5): сначала совпадения по названию и номеру, затем по содержимому — по группам.
-const { result } = defineProps<{ result: SearchResult | null }>();
+const { result, semantic = { state: 'off' } } = defineProps<{
+    result: SearchResult | null;
+    semantic?: SemanticStatus;
+}>();
 const emit = defineEmits<{ open: [path: string, line: number | null] }>();
 const query = defineModel<string>({ required: true });
 
@@ -25,6 +30,7 @@ const options = computed(() => {
     ];
 });
 const open = computed(() => focused.value && query.value.trim() !== '' && result !== null);
+const status = computed(() => semanticLabel(semantic));
 const empty = computed(
     () => result !== null && result.titles.length === 0 && result.groups.length === 0,
 );
@@ -219,6 +225,18 @@ const grouped = computed(() => {
                     </div>
                 </template>
             </div>
+            <p
+                v-if="status"
+                class="search-box__status"
+                role="status"
+            >
+                <Sparkles
+                    :size="14"
+                    :stroke-width="1.8"
+                    aria-hidden="true"
+                />
+                {{ status }}
+            </p>
         </div>
     </div>
 </template>
@@ -309,6 +327,17 @@ const grouped = computed(() => {
     color: var(--primary-hover);
     background: var(--primary-soft);
     border-radius: var(--radius-8);
+}
+
+.search-box__status {
+    display: flex;
+    gap: var(--space-6);
+    align-items: center;
+    padding: var(--space-8) var(--space-10) var(--space-4);
+    margin: 0;
+    font: var(--text-caption);
+    color: var(--text-muted);
+    border-top: var(--line) solid var(--border);
 }
 
 .search-box__empty,

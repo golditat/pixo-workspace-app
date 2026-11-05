@@ -103,6 +103,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         await loadSections();
         members.value = memberOptions(next ? await next.read('access.yml') : null);
         statuses.value = workspaceStatuses(next ? await next.read('workspace.yml') : null);
+        aiIgnore.value = next ? await next.read('.aiignore') : null;
         agentNames.value = await loadAgentNames(next);
         if (selected.value) await loadHistory(selected.value);
         if (selected.value && !paths.value.has(selected.value)) selected.value = null;
@@ -127,6 +128,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     /** Статусы задач из workspace.yml — подписи и тона бейджей. */
     const statuses = ref<StatusInfo[]>([]);
+    /** Текст `.aiignore`: эти пути не попадают в смысловой поиск и к агентам. */
+    const aiIgnore = ref<string | null>(null);
     /** Агент → имя из его конфига: «Агент сводок». */
     const agentNames = ref<Record<string, string>>({});
     /** История открытого файла, новые сверху. */
@@ -418,6 +421,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     return {
         onGroup,
+        aiIgnore,
         texts,
         graph,
         lastRewrite,

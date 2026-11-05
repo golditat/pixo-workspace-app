@@ -343,6 +343,7 @@ const syncTone = computed<SyncTone>(() => {
                     <SearchBox
                         v-model="search.query"
                         :result="search.result"
+                        :semantic="search.semantic"
                         @open="openSearchHit"
                     />
                 </template>
