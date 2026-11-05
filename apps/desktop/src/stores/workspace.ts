@@ -278,7 +278,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         onChange.value();
     }
 
-    function select(path: string): void {
+    /** Открыть файл на строке (сноски «Спросить», M5): `nonce` — чтобы повторный переход сработал. */
+    const reveal = ref<{ path: string; line: number; nonce: number } | null>(null);
+
+    function select(path: string, line?: number | null): void {
+        if (line) reveal.value = { path, line, nonce: (reveal.value?.nonce ?? 0) + 1 };
         selected.value = path;
         context.value = parentOf(path);
         // Папки по пути к открытому файлу раскрыты.
@@ -421,6 +425,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     return {
         onGroup,
+        reveal,
         aiIgnore,
         texts,
         graph,

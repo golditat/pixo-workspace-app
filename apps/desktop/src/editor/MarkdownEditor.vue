@@ -17,6 +17,7 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 
 import { linkSource, memberSource, slashSource } from './completion';
 import { linkOpener, linkResolver, livePreview } from './live-preview';
+import { revealField, revealLine } from './reveal';
 import { editorTheme, markdownHighlight } from './theme';
 import type { EditorMode } from './types';
 
@@ -26,6 +27,7 @@ const {
     links = [],
     members = [],
     resolve = () => true,
+    reveal = null,
 } = defineProps<{
     // Текст файла целиком, как на диске. Новый текст — новый документ (история правок сбрасывается).
     text: string;
@@ -34,6 +36,8 @@ const {
     members?: readonly MemberOption[];
     // Есть ли файл по цели ссылки — битые подсвечиваются.
     resolve?: (target: string) => boolean;
+    // Перейти к строке (сноска «Спросить»); новый `nonce` — новый переход.
+    reveal?: { line: number; nonce: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -75,6 +79,7 @@ function createState(doc: string): EditorState {
             syntaxHighlighting(markdownHighlight),
             EditorView.lineWrapping,
             editorTheme,
+            revealField,
             EditorView.contentAttributes.of({ 'aria-label': 'Текст документа' }),
             autocompletion({
                 override: [
@@ -133,7 +138,16 @@ onMounted(() => {
     view = new EditorView({ state: createState(text), parent: host.value });
     // Пустая транзакция: оформление блоков досчитается по уже готовому синтаксическому дереву.
     view.dispatch({});
+    applyReveal();
 });
+
+let revealed = 0;
+function applyReveal(): void {
+    if (!view || !reveal || reveal.nonce === revealed) return;
+    if (revealLine(view, reveal.line)) revealed = reveal.nonce;
+}
+
+watch(() => reveal, applyReveal);
 
 onBeforeUnmount(() => {
     view?.destroy();
@@ -147,6 +161,7 @@ watch(
         if (view && next !== view.state.sliceDoc()) {
             view.setState(createState(next));
             view.dispatch({});
+            applyReveal();
         }
     },
 );

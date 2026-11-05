@@ -77,6 +77,8 @@ export interface SearchOptions {
 
 const ORDER: SearchKind[] = ['task', 'doc', 'sprint', 'template'];
 
+/** Сколько фрагментов уходит в вопрос к ИИ (M5: «8 лучших фрагментов»). */
+export const ASK_FRAGMENTS = 8;
 /** Сколько фрагментов брать из каждого списка перед слиянием рангов. */
 const FUSION_DEPTH = 50;
 /** Сколько символов фрагмента отдавать модели (e5 читает до 512 токенов). */
@@ -433,6 +435,37 @@ export class SearchIndex {
      * Гибридный поиск (M5): полнотекст и близость векторов, слияние рангов (RRF). Векторов ещё нет
      * или модели нет — как обычный поиск. Файлы из `.aiignore` находятся только полнотекстом.
      */
+    /**
+     * Фрагменты для вопроса к ИИ («Спросить», M5): лучшие по слиянию полнотекста и векторов, без
+     * путей из `.aiignore` и пустых. Фильтры запроса сужают выборку, как в поиске.
+     */
+    async retrieve(
+        query: string,
+        options: SearchOptions,
+        embedder: Embedder | null,
+        limit = ASK_FRAGMENTS,
+    ): Promise<Fragment[]> {
+        const { text, allowed } = this.filtered(query, options);
+        if (!text.trim()) return [];
+        const lexical = this.fulltext(text, FUSION_DEPTH).map((h) => h.fragment.id);
+        let semantic: string[] = [];
+        if (embedder && this.vectors.size > 0) {
+            const [vector] = await embedder.embed([text], 'query');
+            if (vector)
+                semantic = this.vectors.search(vector, FUSION_DEPTH, allowed).map((h) => h.id);
+        }
+        const fused = semantic.length > 0 ? reciprocalRankFusion([lexical, semantic]) : lexical;
+        const result: Fragment[] = [];
+        for (const id of fused) {
+            const fragment = this.fragments.get(id);
+            if (!fragment || !fragment.text.trim() || this.ignored(fragment.path)) continue;
+            if (allowed && !allowed.has(fragment.path)) continue;
+            result.push(fragment);
+            if (result.length >= limit) break;
+        }
+        return result;
+    }
+
     async searchHybrid(
         query: string,
         options: SearchOptions,

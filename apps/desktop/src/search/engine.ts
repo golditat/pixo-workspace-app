@@ -40,6 +40,8 @@ export class SemanticEngine {
             this.index.setAiIgnore(request.text === null ? [] : parseAiIgnore(request.text));
             this.changed();
         } else if (request.type === 'semantic') void this.start();
+        else if (request.type === 'retrieve')
+            void this.retrieve(request.id, request.query, request.options);
         else void this.search(request.id, request.query, request.options);
     }
 
@@ -61,6 +63,21 @@ export class SemanticEngine {
             result = this.index.search(query, options);
         }
         this.deps.post({ type: 'result', id, result });
+    }
+
+    /** Фрагменты для «Спросить»: с векторами, если модель готова; сломалась — по словам. */
+    private async retrieve(
+        id: number,
+        query: string,
+        options: Parameters<SearchIndex['search']>[1],
+    ): Promise<void> {
+        let fragments;
+        try {
+            fragments = await this.index.retrieve(query, options, this.embedder);
+        } catch {
+            fragments = await this.index.retrieve(query, options, null);
+        }
+        this.deps.post({ type: 'fragments', id, fragments });
     }
 
     private async start(): Promise<void> {

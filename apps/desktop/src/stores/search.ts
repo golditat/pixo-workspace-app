@@ -1,4 +1,4 @@
-import type { SearchResult } from '@pixo/search';
+import type { Fragment, SearchResult } from '@pixo/search';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
@@ -85,10 +85,16 @@ export const useSearchStore = defineStore('search', () => {
         timer = setTimeout(() => void run(), DEBOUNCE_MS);
     });
 
+    /** Фрагменты для «Спросить»: до первой загрузки пространства — пусто. */
+    function retrieve(text: string): Promise<Fragment[]> {
+        if (!client) return Promise.resolve([]);
+        return client.retrieve(text, { me: currentIdentity().login, statuses: workspace.statuses });
+    }
+
     function clear(): void {
         query.value = '';
         result.value = null;
     }
 
-    return { query, result, semantic, clear };
+    return { query, result, semantic, clear, retrieve };
 });

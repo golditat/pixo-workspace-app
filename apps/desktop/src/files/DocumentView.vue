@@ -19,6 +19,7 @@ const {
     links = [],
     members = [],
     resolve = () => true,
+    reveal = null,
 } = defineProps<{
     path: string;
     // Текст файла с диска.
@@ -26,6 +27,7 @@ const {
     links?: readonly LinkOption[];
     members?: readonly MemberOption[];
     resolve?: (target: string) => boolean;
+    reveal?: { line: number; nonce: number } | null;
 }>();
 
 const emit = defineEmits<{
@@ -129,6 +131,7 @@ defineExpose({ flush });
             :links="links"
             :members="members"
             :resolve="resolve"
+            :reveal="reveal"
             @change="onChange"
             @open-link="(target) => emit('openLink', target)"
             @command="(command, selection, replace) => emit('command', command, selection, replace)"

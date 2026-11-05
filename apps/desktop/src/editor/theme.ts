@@ -14,6 +14,8 @@ export const editorTheme = EditorView.theme({
         background: 'var(--primary-soft)',
     },
     '.cm-heading': { color: 'var(--ink)' },
+    // Строка, к которой перешли по сноске «Спросить».
+    '.cm-reveal': { background: 'var(--warning-bg-2)', transition: 'background 0.6s' },
     '.cm-heading-1': {
         font: 'var(--text-detail-title)',
         letterSpacing: 'var(--tracking-detail-title)',

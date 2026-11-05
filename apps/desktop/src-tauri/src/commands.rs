@@ -426,3 +426,58 @@ pub async fn repo_commits_since(
 pub async fn repo_read_at_commit(path: PathBuf, commit: String, file: String) -> Result<Option<String>> {
     blocking(move || Repo::open(&path)?.read_at_commit(&commit, &file)).await
 }
+
+/// Есть ли ключ Claude API в keychain (вкладка «Спросить»).
+#[tauri::command]
+pub fn ai_key_status(state: State<'_, AppState>) -> Result<bool> {
+    Ok(state.store.get(crate::ai::ACCOUNT)?.is_some())
+}
+
+/// Сохранить ключ Claude API, проверив его списком моделей (запрос бесплатный).
+#[tauri::command]
+pub async fn ai_key_set(key: crate::secret::Secret, state: State<'_, AppState>) -> Result<()> {
+    let store = state.store.clone();
+    blocking(move || {
+        crate::ai::check_key(crate::ai::API, &key)?;
+        store.set(crate::ai::ACCOUNT, &key)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn ai_key_delete(state: State<'_, AppState>) -> Result<()> {
+    state.store.delete(crate::ai::ACCOUNT)
+}
+
+/// Запрос SDK к Claude API: ключ подставляется здесь, разрешён только `POST /v1/messages`.
+/// В журнал (`ai-requests.log` в папке журналов приложения) — пути фрагментов и объём, без текста.
+#[tauri::command]
+pub async fn ai_fetch(
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<crate::ai::Reply> {
+    use tauri::Manager;
+    if !crate::ai::allowed(&method, &path) {
+        return Err(Error::Other(format!(
+            "Запрос к Claude API {method} {path} не разрешён"
+        )));
+    }
+    let key = state
+        .store
+        .get(crate::ai::ACCOUNT)?
+        .ok_or_else(|| Error::NotSignedIn("Claude API".into()))?;
+    let log_dir = app.path().app_log_dir().ok();
+    blocking(move || {
+        let reply = crate::ai::send(crate::ai::API, &key, &path, &headers, &body);
+        if let Some(dir) = log_dir {
+            let entry = crate::ai::log_entry(&body, reply.as_ref().ok(), crate::ai::now());
+            crate::ai::append_log(&dir, &entry);
+        }
+        reply
+    })
+    .await
+}
