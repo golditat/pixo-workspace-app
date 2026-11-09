@@ -1,5 +1,6 @@
 //! Pixo Workspace: Rust-часть приложения — git, вход на хостинг, keychain.
 
+pub mod agent;
 pub mod ai;
 pub mod auth;
 mod commands;
@@ -56,6 +57,8 @@ pub fn run() {
             commands::ai_fetch,
             commands::repo_move,
             commands::repo_remove,
+            commands::agent_detect,
+            commands::agent_run,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение Tauri");

@@ -1,17 +1,34 @@
 import {
+    aiIgnoreDeny,
+    aiValueCount,
+    applyEstimates,
     buildBacklog,
+    buildEstimatePrompt,
+    confirmAiValues,
+    ESTIMATE_PROMPT_PATH,
+    estimateCandidates,
+    estimateSchema,
     type Framework,
     planningSprint,
     prioritizationConfig,
     setScoreValue,
     setTaskPin,
+    similarClosed,
     switchFramework,
 } from '@pixo/core';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { currentIdentity } from '../identity';
+import { useAgentStore } from './agent';
 import { useWorkspaceStore } from './workspace';
+
+/** Объяснение оценки агента — для «Почему так»; хранится на этом компьютере. */
+export interface EstimateReason {
+    task: string;
+    reason: string;
+    similar: string[];
+}
 
 /**
  * Бэклог (M6, экран 5): очередь по формуле из workspace.yml, граница спринта, правка критериев
@@ -93,7 +110,108 @@ export const useBacklogStore = defineStore('backlog', () => {
         return true;
     }
 
+    // Оценки от ИИ (M6, BL-3) — через локального агента человека.
+    const agent = useAgentStore();
+    const aiCount = computed(() => aiValueCount(workspace.texts));
+    const candidates = computed(() =>
+        estimateCandidates(workspace.texts, { statuses: workspace.statuses, config: config.value }),
+    );
+    const estimating = ref(false);
+    const reasonsKey = computed(() => `pixo.estimates:${workspace.name}`);
+    const reasons = ref<Record<string, EstimateReason>>({});
+    watch(
+        reasonsKey,
+        (key) => {
+            try {
+                reasons.value = JSON.parse(window.localStorage.getItem(key) ?? '{}') as Record<
+                    string,
+                    EstimateReason
+                >;
+            } catch {
+                reasons.value = {};
+            }
+        },
+        { immediate: true },
+    );
+
+    /** Попросить агента оценить задачи без оценок. Вернёт текст для уведомления. */
+    async function suggest(): Promise<string> {
+        const kind = agent.kind;
+        const list = candidates.value;
+        if (!canEdit.value || !kind || list.length === 0 || estimating.value) return '';
+        estimating.value = true;
+        try {
+            const template = (await workspace.port?.read(ESTIMATE_PROMPT_PATH)) ?? null;
+            const prompt = buildEstimatePrompt(template, {
+                config: config.value,
+                candidates: list,
+                similar: similarClosed(workspace.texts, list, {
+                    statuses: workspace.statuses,
+                    config: config.value,
+                }),
+            });
+            const answer = await agent.runner.run(kind, {
+                prompt,
+                schema: estimateSchema(config.value),
+                deny: aiIgnoreDeny(workspace.aiIgnore),
+            });
+            const result = applyEstimates(workspace.texts, answer, {
+                config: config.value,
+                candidates: list,
+            });
+            if ('error' in result) return result.error;
+            if (result.changes.size > 0) {
+                await workspace.saveGroup(
+                    result.changes,
+                    `tasks: ai estimates (${result.changes.size})`,
+                );
+            }
+            const next = { ...reasons.value };
+            for (const item of result.applied) {
+                next[item.task] = { task: item.task, reason: item.reason, similar: item.similar };
+            }
+            reasons.value = next;
+            try {
+                window.localStorage.setItem(reasonsKey.value, JSON.stringify(next));
+            } catch {
+                // без объяснений — не страшно
+            }
+            const count = result.applied.reduce((n, a) => n + Object.keys(a.values).length, 0);
+            const skipped =
+                result.rejected.length > 0 ? `; не записано: ${result.rejected.join('; ')}` : '';
+            return `Агент предложил оценок: ${count} — проверьте и подтвердите${skipped}`;
+        } catch (error) {
+            return `Агент не ответил: ${error instanceof Error ? error.message : String(error)}`;
+        } finally {
+            estimating.value = false;
+        }
+    }
+
+    /** «Подтвердить все» — снимает `source: ai`; только человек с правом менять оценки. */
+    async function confirmAll(): Promise<number> {
+        if (!canEdit.value) return 0;
+        const changes = confirmAiValues(workspace.texts);
+        if (changes.size > 0) await workspace.saveGroup(changes, 'tasks: confirm ai estimates');
+        return changes.size;
+    }
+
+    /** Объяснения к задачам, у которых ещё есть значения от ИИ. */
+    const aiReasons = computed(() => {
+        const pending = new Set(
+            backlog.value.rows
+                .filter((r) => Object.values(r.values).some((v) => v?.ai))
+                .map((r) => r.id),
+        );
+        return Object.values(reasons.value).filter((r) => pending.has(r.task));
+    });
+
     return {
+        aiCount,
+        candidates,
+        estimating,
+        aiReasons,
+        suggest,
+        confirmAll,
         config,
         backlog,
         epic,

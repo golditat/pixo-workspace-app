@@ -481,3 +481,24 @@ pub async fn ai_fetch(
     })
     .await
 }
+
+/// Установленные локальные агенты (P-29).
+#[tauri::command]
+pub async fn agent_detect() -> Result<Vec<crate::agent::Found>> {
+    blocking(|| Ok(crate::agent::detect())).await
+}
+
+/// Запуск локального агента в рабочей копии только на чтение; не дольше 10 минут.
+#[tauri::command]
+pub async fn agent_run(
+    path: PathBuf,
+    kind: String,
+    prompt: String,
+    schema: String,
+    deny: Vec<String>,
+    timeout_secs: u64,
+) -> Result<crate::agent::Output> {
+    let kind = crate::agent::Kind::parse(&kind)?;
+    let timeout = std::time::Duration::from_secs(timeout_secs.clamp(10, 600));
+    blocking(move || crate::agent::run(kind, &path, &prompt, &schema, &deny, timeout)).await
+}
