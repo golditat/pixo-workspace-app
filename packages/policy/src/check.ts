@@ -18,14 +18,21 @@ export type Decision = 'auto' | 'review' | 'deny';
 export interface ActionDecision extends Action {
     decision: Decision;
     reason: string;
+    /** Кто сделал (коммиты бота): `agent:<имя>` или «бот». */
+    by?: string;
+    /** Короткий хэш коммита (коммиты бота). */
+    commit?: string;
 }
 
 export interface PolicyReport {
     /** Итог: хотя бы один `deny` → `deny`, иначе хотя бы один `review` → `review`, иначе `auto`. */
     decision: Decision;
     author: string | null;
+    /** Роль человека; `agent` — проверялись коммиты бота агентов. */
     role: string | null;
     actions: ActionDecision[];
+    /** Ревьюеры из `notify` агентов (только для коммитов бота). */
+    notify?: string[];
 }
 
 /** Изменения для проверки: файлы базовой ветки и что стало. */

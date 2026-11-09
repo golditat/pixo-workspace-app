@@ -26,10 +26,18 @@ export function formatReport(report: PolicyReport): string {
         '',
     ];
     if (report.actions.length === 0) return [...lines, 'Изменений нет.'].join('\n');
-    lines.push('| Действие | Файл | Решение | Почему |', '| --- | --- | --- | --- |');
-    for (const action of report.actions)
+    const bot = report.actions.some((a) => a.commit);
+    lines.push(
+        bot
+            ? '| Коммит | Кто | Действие | Файл | Решение | Почему |'
+            : '| Действие | Файл | Решение | Почему |',
+        bot ? '| --- | --- | --- | --- | --- | --- |' : '| --- | --- | --- | --- |',
+    );
+    for (const action of report.actions) {
+        const who = bot ? `| \`${action.commit ?? '—'}\` | ${cell(action.by ?? '—')} ` : '';
         lines.push(
-            `| \`${action.name}\` | \`${cell(action.path)}\` | ${LABEL[action.decision]} | ${cell(action.reason)} |`,
+            `${who}| \`${action.name}\` | \`${cell(action.path)}\` | ${LABEL[action.decision]} | ${cell(action.reason)} |`,
         );
+    }
     return lines.join('\n');
 }
