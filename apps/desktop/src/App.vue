@@ -2,6 +2,8 @@
 import {
     type AppNotification,
     type BulkAction,
+    formulaText,
+    type Framework,
     frameworkLabel,
     plural,
     type Role,
@@ -12,6 +14,7 @@ import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import AskPanel from './ask/AskPanel.vue';
+import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
 import ConnectView from './connect/ConnectView.vue';
 import CompareDialog from './files/CompareDialog.vue';
@@ -33,6 +36,7 @@ import AccessView from './settings/AccessView.vue';
 import SettingsNav from './settings/SettingsNav.vue';
 import { useAccessStore } from './stores/access';
 import { useAskStore } from './stores/ask';
+import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
@@ -54,6 +58,7 @@ const workspace = useWorkspaceStore();
 const task = useTaskStore();
 const notifications = useNotificationsStore();
 const board = useBoardStore();
+const backlog = useBacklogStore();
 const list = useListStore();
 const importer = useImportStore();
 const search = useSearchStore();
@@ -130,8 +135,9 @@ async function runBulk(action: BulkAction): Promise<void> {
         );
     if (result.skipped.length > 0) sync.notify(`Пропущены: ${result.skipped.join('; ')}`);
 }
-/** На доске открыли карточку задачи — показываем её со ссылкой «Доска». */
+/** На доске или в бэклоге открыли карточку задачи — показываем её со ссылкой назад. */
 const boardTask = ref(false);
+const taskSections = new Set<SectionId>(['board', 'backlog']);
 watch(section, () => (boardTask.value = false));
 
 function openFromBoard(path: string): void {
@@ -141,11 +147,18 @@ function openFromBoard(path: string): void {
 
 /** Переход из карточки: задача на доске остаётся на доске, документ — в разделе документов. */
 function openPath(path: string): void {
-    if (section.value === 'board' && path.startsWith('tasks/')) openFromBoard(path);
+    if (taskSections.has(section.value) && path.startsWith('tasks/')) openFromBoard(path);
     else {
         section.value = 'docs';
         workspace.select(path);
     }
+}
+
+async function switchFramework(next: Exclude<Framework, 'custom'>): Promise<void> {
+    if (await backlog.setFramework(next))
+        sync.notify(
+            `Формула — ${next.toUpperCase()}. Правка workspace.yml уйдёт на утверждение администратору при синхронизации`,
+        );
 }
 
 async function createFromBoard(title: string, status: string | undefined): Promise<void> {
@@ -193,6 +206,7 @@ onMounted(async () => {
 
 const breadcrumbs = computed(() => {
     if (section.value === 'settings') return ['Настройки', 'Участники и доступ'];
+    if (section.value === 'backlog' && !boardTask.value) return ['Бэклог'];
     if (section.value === 'board' && !boardTask.value) {
         const sprint = board.board.sprint;
         return ['tasks', sprint ? `Спринт ${sprint.id}` : 'Доска'];
@@ -261,7 +275,7 @@ async function revertCompared(): Promise<void> {
 
 function openLink(target: string): void {
     if (!workspace.openLink(target)) sync.notify(`Нет файла «${target}»`);
-    else if (section.value === 'board' && !workspace.selected?.startsWith('tasks/'))
+    else if (taskSections.has(section.value) && !workspace.selected?.startsWith('tasks/'))
         section.value = 'docs';
 }
 
@@ -491,6 +505,21 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </BoardView>
+        <BacklogView
+            v-else-if="workspace.port && section === 'backlog' && !boardTask"
+            v-model:epic="backlog.epic"
+            :backlog="backlog.backlog"
+            :columns="backlog.config.columns"
+            :framework="backlog.config.framework"
+            :formula="formulaText(backlog.config)"
+            :epics="backlog.epics"
+            :can-edit="backlog.canEdit"
+            @open="openFromBoard"
+            @value="backlog.setValue"
+            @pin="backlog.pin"
+            @unpin="backlog.unpin"
+            @framework="switchFramework"
+        />
         <TaskView
             v-else-if="openFile && task.card && !taskSource"
             :card="task.card"
@@ -507,7 +536,7 @@ const syncTone = computed<SyncTone>(() => {
             :link-label="task.linkLabel"
             :members="task.members"
             :links="task.links"
-            :back="section === 'board' ? 'Доска' : null"
+            :back="section === 'board' ? 'Доска' : section === 'backlog' ? 'Бэклог' : null"
             @status="task.setStatus"
             @toggle="task.toggle"
             @comment="task.comment"

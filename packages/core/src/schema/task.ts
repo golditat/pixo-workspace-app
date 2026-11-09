@@ -72,7 +72,8 @@ function oneOf(values: readonly string[] | undefined, what: string) {
     });
 }
 
-function checkScoreValue(field: ScoreField, value: number): string | undefined {
+/** Почему значение не подходит критерию; подходит — `undefined`. */
+export function checkScoreValue(field: ScoreField, value: number): string | undefined {
     if (field.enum && !field.enum.includes(value)) {
         return `допустимо одно из ${field.enum.join(', ')}`;
     }
