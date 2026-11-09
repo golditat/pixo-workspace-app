@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { type Board, type BoardCard as Card, type BoardFilter, dayMonth } from '@pixo/core';
-import { FileUp, Plus } from 'lucide-vue-next';
+import { CalendarPlus, FileUp, Plus } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 import { PxButton, PxChip, PxInput, PxModal, PxSegmented } from '../ui';
@@ -8,11 +8,19 @@ import BoardCard from './BoardCard.vue';
 
 // Доска (экран 2): колонки — статусы без бэклога; перетаскивание меняет статус, запрещённый
 // переход подсвечивает колонку недоступной с подсказкой. Без мыши — Alt + ← / →.
-const { board, epics, targets, scoreLabel } = defineProps<{
+const {
+    board,
+    epics,
+    targets,
+    scoreLabel,
+    canPlan = false,
+} = defineProps<{
     board: Board;
     epics: { id: string; label: string }[];
     targets: (from: string) => { allowed: Set<string>; hint: string };
     scoreLabel: string;
+    // Создавать спринты — lead и выше.
+    canPlan?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -20,6 +28,8 @@ const emit = defineEmits<{
     open: [path: string];
     create: [title: string, status: string | undefined];
     import: [];
+    sprint: [id: string];
+    newSprint: [];
 }>();
 
 const scope = defineModel<'board' | 'list' | 'mine'>('scope', { required: true });
@@ -149,9 +159,34 @@ function submitCreate(): void {
         <div class="board__head">
             <div class="board__heading">
                 <h1 class="board__title">Задачи</h1>
-                <span class="board__subtitle">{{ subtitle }}</span>
+                <span class="board__subtitle">
+                    <button
+                        v-if="board.sprint"
+                        type="button"
+                        class="board__sprint"
+                        :aria-label="`Открыть спринт ${board.sprint.id}`"
+                        @click="emit('sprint', board.sprint.id)"
+                    >
+                        {{ subtitle }}
+                    </button>
+                    <template v-else>{{ subtitle }}</template>
+                </span>
             </div>
             <div class="board__actions">
+                <PxButton
+                    v-if="canPlan"
+                    variant="secondary"
+                    @click="emit('newSprint')"
+                >
+                    <template #icon>
+                        <CalendarPlus
+                            :size="18"
+                            :stroke-width="2"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    Новый спринт
+                </PxButton>
                 <PxButton
                     variant="secondary"
                     @click="emit('import')"
@@ -382,6 +417,22 @@ function submitCreate(): void {
 .board__subtitle {
     font: var(--text-small);
     color: var(--text-muted);
+}
+
+.board__sprint {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--border);
+    text-underline-offset: var(--space-4);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.board__sprint:hover {
+    color: var(--primary);
 }
 
 .board__filters {

@@ -10,6 +10,7 @@ export * from './merge';
 export * from './notify';
 export * from './priority';
 export * from './schema';
+export * from './sprints';
 export * from './sync';
 export * from './tasks';
 export * from './tree';

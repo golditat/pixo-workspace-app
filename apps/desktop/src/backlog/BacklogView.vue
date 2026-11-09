@@ -30,6 +30,7 @@ const emit = defineEmits<{
     pin: [path: string, reason: string];
     unpin: [path: string];
     framework: [framework: Exclude<Framework, 'custom'>];
+    assemble: [sprint: string, paths: string[]];
 }>();
 
 const epic = defineModel<string | null>('epic', { required: true });
@@ -123,6 +124,22 @@ function hint(field: ScoreFieldInfo): string {
     return parts.join(' ') || 'число';
 }
 
+// «Собрать спринт»: задачам выше границы ставится `sprint` (M4 п. 2).
+const toAdd = computed(() => {
+    const id = backlog.sprint?.id;
+    return id ? backlog.rows.filter((r) => r.fit === 'in' && r.sprint !== id) : [];
+});
+const assembling = ref(false);
+function submitAssemble(): void {
+    if (backlog.sprint)
+        emit(
+            'assemble',
+            backlog.sprint.id,
+            toAdd.value.map((r) => r.path),
+        );
+    assembling.value = false;
+}
+
 // Закрепление — с обязательной причиной.
 const pinning = ref<BacklogRow | null>(null);
 const reason = ref('');
@@ -170,6 +187,14 @@ const warnings = computed(() =>
                 <h1 class="backlog__title">Бэклог</h1>
                 <span class="backlog__subtitle">{{ subtitle }}</span>
             </div>
+            <PxButton
+                v-if="canEdit && backlog.sprint"
+                :disabled="toAdd.length === 0"
+                :title="toAdd.length === 0 ? 'Все задачи выше границы уже в спринте' : undefined"
+                @click="assembling = true"
+            >
+                Собрать спринт {{ backlog.sprint.id }}
+            </PxButton>
         </div>
 
         <div
@@ -543,6 +568,35 @@ const warnings = computed(() =>
         </div>
 
         <PxModal
+            v-model:open="assembling"
+            :title="`Собрать спринт ${backlog.sprint?.id ?? ''}`"
+        >
+            <div class="backlog__form">
+                <p class="backlog__text">
+                    В спринт войдут задачи выше границы. Те, что уже в спринте, останутся в нём.
+                </p>
+                <ul class="backlog__assemble">
+                    <li
+                        v-for="item in toAdd"
+                        :key="item.path"
+                    >
+                        <strong>{{ item.label }}</strong> {{ item.title }} —
+                        {{ item.estimate ?? '—' }} SP
+                    </li>
+                </ul>
+            </div>
+            <template #footer>
+                <PxButton
+                    variant="ghost"
+                    @click="assembling = false"
+                >
+                    Отмена
+                </PxButton>
+                <PxButton @click="submitAssemble">Добавить {{ toAdd.length }}</PxButton>
+            </template>
+        </PxModal>
+
+        <PxModal
             v-model:open="pinOpen"
             title="Закрепить задачу"
         >
@@ -582,6 +636,24 @@ const warnings = computed(() =>
     display: flex;
     flex-direction: column;
     gap: var(--space-24);
+}
+
+.backlog__head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-16);
+    align-items: flex-end;
+    justify-content: space-between;
+}
+
+.backlog__assemble {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding-left: var(--space-20);
+    margin: 0;
+    font: var(--text-small);
+    color: var(--text-strong);
 }
 
 .backlog__heading {
