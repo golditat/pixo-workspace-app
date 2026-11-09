@@ -1,4 +1,5 @@
 import { readFrontmatter } from '../format/quick';
+import type { QueueTask } from '../priority/queue';
 import { type Prioritization, priorityScore } from '../priority/score';
 import type { ViewColumn } from '../schema/view';
 import { isTaskPath } from './board';
@@ -23,6 +24,8 @@ export interface TaskRow {
     score: number | null;
     updated: string | null;
     blockedBy: string[];
+    pin: { rank: number; reason: string } | null;
+    duplicateOf: string | null;
     /** Статус закрытый (`final: true`). */
     done: boolean;
 }
@@ -33,6 +36,29 @@ function str(value: unknown): string | null {
 
 function num(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function pinOf(value: unknown): TaskRow['pin'] {
+    if (!value || typeof value !== 'object') return null;
+    const { rank, reason } = value as { rank?: unknown; reason?: unknown };
+    const n = num(rank);
+    return n !== null && n > 0 ? { rank: n, reason: str(reason) ?? '' } : null;
+}
+
+/**
+ * Задачи для очереди бэклога: открытые (не `final` и без `duplicate_of`). Черновик — по пути.
+ * Закрытые блокеры в очередь не попадают и порядок не держат.
+ */
+export function backlogTasks(rows: readonly TaskRow[]): QueueTask[] {
+    return rows
+        .filter((row) => !row.done && row.duplicateOf === null)
+        .map((row) => ({
+            id: row.id ?? row.path,
+            score: row.score,
+            pin: row.pin,
+            blockedBy: row.blockedBy,
+            estimate: row.estimate,
+        }));
 }
 
 /** Строки списка из текстов файлов (берутся только задачи и черновики; битые пропускаются). */
@@ -63,6 +89,8 @@ export function taskRows(
             score: priorityScore(data.score, options.prioritization),
             updated: str(data.updated),
             blockedBy: Array.isArray(data.blocked_by) ? data.blocked_by.map(String) : [],
+            pin: pinOf(data.pin),
+            duplicateOf: str(data.duplicate_of),
             done: finals.has(status),
         });
     }

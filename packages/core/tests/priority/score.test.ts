@@ -18,14 +18,26 @@ describe('балл приоритета', () => {
         expect(priorityScore([1], rice)).toBeNull();
     });
 
-    it('ICE и WSJF; custom — до P-26 без балла', () => {
+    it('ICE, WSJF и своя формула', () => {
         expect(priorityScore({ impact: 3, confidence: 0.5, ease: 4 }, { framework: 'ice' })).toBe(
             6,
         );
         const wsjf = { business_value: 8, time_criticality: 5, risk_reduction: 2, job_size: 3 };
         expect(priorityScore(wsjf, { framework: 'wsjf' })).toBe(5);
         expect(priorityScore({ ...wsjf, job_size: 0 }, { framework: 'wsjf' })).toBeNull();
-        expect(priorityScore({ a: 1 }, { framework: 'custom', formula: 'a' })).toBeNull();
+        const custom = {
+            framework: 'custom',
+            formula: '(reach × impact − 1) ÷ effort',
+            fields: ['reach', 'impact', 'effort'],
+        };
+        expect(
+            priorityScore({ reach: 10, impact: 2, effort: { value: 4, source: 'ai' } }, custom),
+        ).toBe(4.75);
+        expect(priorityScore({ reach: 10, impact: 2 }, custom)).toBeNull();
+        expect(priorityScore({ reach: 10, impact: 2, effort: 0 }, custom)).toBeNull();
+        expect(priorityScore({ a: 1 }, { framework: 'custom', formula: 'a +' })).toBeNull();
+        expect(priorityScore({ a: 1 }, { framework: 'custom' })).toBeNull();
+        expect(priorityScore({ a: 1 }, { framework: 'moscow' })).toBeNull();
     });
 
     it('фреймворк из workspace.yml', () => {
@@ -38,8 +50,10 @@ describe('балл приоритета', () => {
             framework: 'ice',
         });
         expect(
-            workspacePrioritization('prioritization: { framework: custom, formula: "a * b" }'),
-        ).toEqual({ framework: 'custom', formula: 'a * b' });
+            workspacePrioritization(
+                'prioritization: { framework: custom, formula: "a * b", fields: { a: {}, b: {} } }',
+            ),
+        ).toEqual({ framework: 'custom', formula: 'a * b', fields: ['a', 'b'] });
         expect(frameworkLabel({ framework: 'rice' })).toBe('RICE');
         expect(frameworkLabel({ framework: 'custom' })).toBe('своя формула');
     });
