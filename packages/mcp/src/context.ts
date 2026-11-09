@@ -1,0 +1,233 @@
+import {
+    type Agent,
+    agentSchema,
+    aiIgnoreDeny,
+    parseYaml,
+    type StatusInfo,
+    workspacePrioritization,
+    workspaceSchema,
+    workspaceStatuses,
+} from '@pixo/core';
+import {
+    type Action,
+    agentDecision,
+    agentReadProblem,
+    type AgentRules,
+    checkChanges,
+    CONFIG_PATHS,
+    type Decision,
+    fileActions,
+    matchesAny,
+    schemaError,
+} from '@pixo/policy';
+
+import { normalizePath, ToolError, type WorkspaceFs } from './fs';
+
+/** Кто действует: агент по своему конфигу (CI) или человек через локального агента. */
+export type Actor = { kind: 'agent'; name: string } | { kind: 'person'; login: string };
+
+/** Строка журнала запуска: каждое действие с решением и объяснением агента (`why`). */
+export interface JournalEntry {
+    time: string;
+    tool: string;
+    path: string;
+    action: string;
+    field?: string;
+    decision: Decision;
+    reason: string;
+    why: string;
+}
+
+export interface JournalSink {
+    append(entry: JournalEntry): void;
+}
+
+export class MemoryJournal implements JournalSink {
+    readonly entries: JournalEntry[] = [];
+
+    append(entry: JournalEntry): void {
+        this.entries.push(entry);
+    }
+}
+
+export interface ContextOptions {
+    fs: WorkspaceFs;
+    actor: Actor;
+    journal: JournalSink;
+    now?: () => number;
+}
+
+function iso(ms: number): string {
+    return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Контекст запуска workspace-mcp: конфиги читаются один раз при старте (правила — из рабочей
+ * копии на момент запуска, правки агента их не меняют), каждое чтение и запись проверяется.
+ */
+export class WorkspaceContext {
+    readonly fs: WorkspaceFs;
+    readonly actor: Actor;
+    readonly now: () => number;
+    readonly agent: Agent | null;
+    readonly statuses: StatusInfo[];
+    readonly prioritization: ReturnType<typeof workspacePrioritization>;
+    readonly workspace: ReturnType<typeof workspaceSchema.safeParse>['data'];
+    private readonly journal: JournalSink;
+    private readonly rules: AgentRules | null;
+    private readonly aiIgnore: string[];
+    /** Файлы правил на старте — база для policy-check человека. */
+    private readonly base: Map<string, string>;
+    private changes = 0;
+
+    constructor(options: ContextOptions) {
+        this.fs = options.fs;
+        this.actor = options.actor;
+        this.journal = options.journal;
+        this.now = options.now ?? (() => Date.now());
+        const yml = this.fs.read('workspace.yml');
+        this.statuses = workspaceStatuses(yml);
+        this.prioritization = workspacePrioritization(yml);
+        const parsed = yml ? parseYaml(yml) : null;
+        this.workspace = parsed?.success
+            ? workspaceSchema.safeParse(parsed.file.data).data
+            : undefined;
+        const aiIgnore = this.fs.read('.aiignore');
+        this.aiIgnore = aiIgnoreDeny(aiIgnore);
+        this.base = new Map(
+            ['workspace.yml', 'access.yml']
+                .map((p) => [p, this.fs.read(p)] as const)
+                .filter((e): e is readonly [string, string] => e[1] !== null),
+        );
+        if (options.actor.kind === 'agent') {
+            const name = options.actor.name;
+            if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
+                throw new ToolError(`Недопустимое имя агента: ${name}`);
+            const text = this.fs.read(`agents/${name}.yml`);
+            if (text === null) throw new ToolError(`Нет конфига агента agents/${name}.yml`);
+            const raw = parseYaml(text);
+            const config = raw.success ? agentSchema.safeParse(raw.file.data) : null;
+            if (!config?.success)
+                throw new ToolError(`Конфиг agents/${name}.yml не проходит схему`);
+            if (config.data.enabled === false) throw new ToolError(`Агент ${name} выключен`);
+            this.agent = config.data;
+            this.rules = { name, config: config.data, aiIgnore };
+        } else {
+            this.agent = null;
+            this.rules = null;
+        }
+    }
+
+    /** Подпись в задачах и комментариях: `agent:<имя>` или логин человека. */
+    get author(): string {
+        return this.actor.kind === 'agent' ? `agent:${this.actor.name}` : this.actor.login;
+    }
+
+    /** Инструменты, доступные в этом запуске. */
+    allows(tool: string): boolean {
+        return this.agent ? (this.agent.tools as readonly string[]).includes(tool) : true;
+    }
+
+    /** Причина, почему путь читать нельзя, или `null`. */
+    readProblem(path: string): string | null {
+        if (this.rules) return agentReadProblem(this.rules, path);
+        return matchesAny(path, this.aiIgnore) ? `${path} закрыт .aiignore` : null;
+    }
+
+    /** Прочитать с проверкой; нет файла — ошибка. */
+    read(input: string): { path: string; text: string } {
+        const path = normalizePath(input);
+        const problem = this.readProblem(path);
+        if (problem) throw new ToolError(`Чтение запрещено: ${problem}`);
+        const text = this.fs.read(path);
+        if (text === null) throw new ToolError(`Нет файла ${path}`);
+        return { path, text };
+    }
+
+    /** Файлы, которые можно читать. */
+    readable(): string[] {
+        return this.fs.list().filter((path) => this.readProblem(path) === null);
+    }
+
+    private decide(
+        path: string,
+        before: string | null,
+        after: string,
+    ): (Action & { decision: Decision; reason: string })[] {
+        const actions = fileActions(path, before, after, (p) => matchesAny(p, CONFIG_PATHS));
+        if (this.rules) {
+            const rules = this.rules;
+            return actions.map((action) => ({ ...action, ...agentDecision(action, rules) }));
+        }
+        const login = (this.actor as { login: string }).login;
+        const base = new Map(this.base);
+        if (before !== null) base.set(path, before);
+        return checkChanges({ base, changes: new Map([[path, after]]), author: login }).actions;
+    }
+
+    /**
+     * Записать файл с проверкой: схема, правила агента или роли человека, лимит изменений.
+     * Любой `deny` — отказ целиком; в журнал пишутся и отказы. Вернёт решения по действиям.
+     */
+    write(
+        tool: string,
+        input: string,
+        after: string,
+        why: string,
+    ): { path: string; decisions: { action: string; decision: Decision; reason: string }[] } {
+        const path = normalizePath(input);
+        const reason = why.trim();
+        if (!reason) throw new ToolError('Нужно объяснение why: что меняете и почему');
+        const before = this.fs.read(path);
+        if (before === after) throw new ToolError(`В ${path} ничего не меняется`);
+        const time = iso(this.now());
+        // Сначала правила (служебные пути, поля, политика), потом схема файла.
+        const decided: (Action & { decision: Decision; reason: string })[] = this.decide(
+            path,
+            before,
+            after,
+        );
+        const problem = schemaError(path, after, this.workspace);
+        if (problem)
+            decided.push({
+                name: 'file.write',
+                path,
+                before,
+                after,
+                decision: 'deny',
+                reason: problem,
+            });
+        const log = (decision: Decision, entryReason: string, action: string, field?: string) =>
+            this.journal.append({
+                time,
+                tool,
+                path,
+                action,
+                ...(field ? { field } : {}),
+                decision,
+                reason: entryReason,
+                why: reason,
+            });
+        const denied = decided.filter((d) => d.decision === 'deny');
+        if (denied.length > 0) {
+            for (const d of denied) log('deny', d.reason, d.name, d.field);
+            throw new ToolError(`Отклонено: ${denied.map((d) => d.reason).join('; ')}`);
+        }
+        const limit = this.agent?.limits?.max_changes_per_run;
+        if (limit !== undefined && this.changes >= limit) {
+            log('deny', `лимит изменений за запуск: ${limit}`, 'limit');
+            throw new ToolError(`Лимит изменений за запуск исчерпан (${limit})`);
+        }
+        this.fs.write(path, after);
+        this.changes += 1;
+        for (const d of decided) log(d.decision, d.reason, d.name, d.field);
+        return {
+            path,
+            decisions: decided.map((d) => ({
+                action: d.name,
+                decision: d.decision,
+                reason: d.reason,
+            })),
+        };
+    }
+}

@@ -56,7 +56,11 @@ function workspaceFrom(base: ReadonlyMap<string, string>): Workspace | undefined
 }
 
 /** Файл проходит схему? Сообщение об ошибке или `null`. */
-function schemaError(path: string, text: string, workspace: Workspace | undefined): string | null {
+export function schemaError(
+    path: string,
+    text: string,
+    workspace: Workspace | undefined,
+): string | null {
     if (detectFileKind(path) === null) return null;
     if (path.endsWith('.artifact.html')) {
         const result = checkArtifactHtml(text);
