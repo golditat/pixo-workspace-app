@@ -1,6 +1,8 @@
 import {
+    type AiSettings,
     buildTree,
     type CommitGroup,
+    DEFAULT_AI,
     deleteImpact,
     describeMove,
     describeRemove,
@@ -26,6 +28,7 @@ import {
     taskLabel,
     type TreeEntry,
     type TreeNode,
+    workspaceAi,
     workspaceStatuses,
 } from '@pixo/core';
 import { isTauri } from '@tauri-apps/api/core';
@@ -102,7 +105,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             : new Map<string, string>();
         await loadSections();
         members.value = memberOptions(next ? await next.read('access.yml') : null);
-        statuses.value = workspaceStatuses(next ? await next.read('workspace.yml') : null);
+        const yml = next ? await next.read('workspace.yml') : null;
+        statuses.value = workspaceStatuses(yml);
+        ai.value = workspaceAi(yml);
         aiIgnore.value = next ? await next.read('.aiignore') : null;
         agentNames.value = await loadAgentNames(next);
         if (selected.value) await loadHistory(selected.value);
@@ -128,6 +133,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     /** Статусы задач из workspace.yml — подписи и тона бейджей. */
     const statuses = ref<StatusInfo[]>([]);
+    /** Раздел `ai` из workspace.yml: модель ответов, смысловой поиск. */
+    const ai = ref<AiSettings>(DEFAULT_AI);
     /** Текст `.aiignore`: эти пути не попадают в смысловой поиск и к агентам. */
     const aiIgnore = ref<string | null>(null);
     /** Агент → имя из его конфига: «Агент сводок». */
@@ -426,6 +433,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return {
         onGroup,
         reveal,
+        ai,
         aiIgnore,
         texts,
         graph,

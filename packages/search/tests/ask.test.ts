@@ -76,6 +76,9 @@ describe('запрос к Claude', () => {
     it('фрагменты — блоками search_result с цитатами, вопрос — последним', () => {
         const request = buildAskRequest('  Когда приходят деньги?  ', FRAGMENTS);
         expect(request.model).toBe('claude-opus-5-5');
+        expect(buildAskRequest('?', FRAGMENTS, 'claude-sonnet-5-5').model).toBe(
+            'claude-sonnet-5-5',
+        );
         expect(request.fallbacks).toBe('default');
         expect(request.betas).toEqual(['server-side-fallback-2026-07-01']);
         expect(request.system).toContain('только по этим фрагментам');

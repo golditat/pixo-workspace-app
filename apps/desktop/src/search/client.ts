@@ -10,7 +10,7 @@ export interface SearchClient {
     /** Текст `.aiignore` (нет файла — `null`): закрытые пути без векторов. */
     setAiIgnore(text: string | null): void;
     /** Скачать модель и включить смысловой поиск (в фоне). */
-    enableSemantic(): void;
+    setSemantic(on: boolean): void;
     search(query: string, options: SearchOptions): Promise<SearchResult>;
     /** Лучшие фрагменты для вопроса к ИИ (без `.aiignore`). */
     retrieve(query: string, options: SearchOptions): Promise<Fragment[]>;
@@ -56,8 +56,8 @@ abstract class BaseClient implements SearchClient {
         this.post({ type: 'aiignore', text });
     }
 
-    enableSemantic(): void {
-        this.post({ type: 'semantic' });
+    setSemantic(on: boolean): void {
+        this.post({ type: 'semantic', on });
     }
 
     onStatus(listener: (status: SemanticStatus) => void): void {
