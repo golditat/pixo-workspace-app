@@ -59,6 +59,7 @@ describe('диск', () => {
             root: '/w',
             actor: { kind: 'agent', name: 'triage' },
             journal: '/w/../.pixo-run/journal.jsonl',
+            draft: null,
         });
         expect(
             parseArgs(['--root', '/w', '--as', 'ivan-petrov', '--journal', '/j.jsonl']).actor,
@@ -66,8 +67,11 @@ describe('диск', () => {
             kind: 'person',
             login: 'ivan-petrov',
         });
-        expect(() => parseArgs(['--root', '/w'])).toThrow('ровно одно');
-        expect(() => parseArgs(['--agent', 'a', '--as', 'b'])).toThrow('ровно одно');
+        expect(() => parseArgs(['--root', '/w'])).toThrow('--agent <имя> и/или --as <логин>');
+        expect(parseArgs(['--agent', 'a', '--as', 'b', '--draft', '/d'])).toMatchObject({
+            actor: { kind: 'agent', name: 'a', login: 'b' },
+            draft: '/d',
+        });
     });
 });
 

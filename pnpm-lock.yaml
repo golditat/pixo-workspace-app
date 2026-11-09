@@ -102,6 +102,9 @@ importers:
       '@pixo/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@pixo/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@pixo/policy':
         specifier: workspace:*
         version: link:../../packages/policy

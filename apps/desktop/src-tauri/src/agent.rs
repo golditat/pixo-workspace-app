@@ -60,7 +60,11 @@ pub struct Output {
 /// Где искать агента: PATH окна приложения на macOS урезан, поэтому — оболочка входа и
 /// привычные папки установки.
 fn locate(kind: Kind) -> Option<PathBuf> {
-    let name = kind.program();
+    locate_program(kind.program())
+}
+
+/// Программа по имени: оболочка входа, затем привычные папки (агенты, Node для workspace-mcp).
+pub fn locate_program(name: &str) -> Option<PathBuf> {
     #[cfg(unix)]
     {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());

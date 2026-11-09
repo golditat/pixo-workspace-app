@@ -18,13 +18,21 @@ import {
     type Decision,
     fileActions,
     matchesAny,
+    readAccess,
+    rulesFor,
     schemaError,
 } from '@pixo/policy';
 
 import { normalizePath, ToolError, type WorkspaceFs } from './fs';
 
-/** Кто действует: агент по своему конфигу (CI) или человек через локального агента. */
-export type Actor = { kind: 'agent'; name: string } | { kind: 'person'; login: string };
+/**
+ * Кто действует: агент по своему конфигу, человек через локального агента или агент, которого
+ * запустил человек из приложения (`login`) — тогда действует более строгое из двух.
+ */
+export type Actor =
+    { kind: 'agent'; name: string; login?: string } | { kind: 'person'; login: string };
+
+const RANK: Record<Decision, number> = { auto: 0, review: 1, deny: 2 };
 
 /** Строка журнала запуска: каждое действие с решением и объяснением агента (`why`). */
 export interface JournalEntry {
@@ -79,6 +87,8 @@ export class WorkspaceContext {
     /** Файлы правил на старте — база для policy-check человека. */
     private readonly base: Map<string, string>;
     private changes = 0;
+    /** У запустившего человека есть роль в `access.yml`. */
+    private readonly hasRole: boolean;
 
     constructor(options: ContextOptions) {
         this.fs = options.fs;
@@ -99,6 +109,9 @@ export class WorkspaceContext {
                 .map((p) => [p, this.fs.read(p)] as const)
                 .filter((e): e is readonly [string, string] => e[1] !== null),
         );
+        const login = options.actor.login;
+        const access = readAccess(this.base.get('access.yml') ?? null).access;
+        this.hasRole = Boolean(login && access && rulesFor(access, login));
         if (options.actor.kind === 'agent') {
             const name = options.actor.name;
             if (!/^[a-z0-9][a-z0-9-]*$/.test(name))
@@ -118,7 +131,7 @@ export class WorkspaceContext {
         }
     }
 
-    /** Подпись в задачах и комментариях: `agent:<имя>` или логин человека. */
+    /** Подпись в задачах и комментариях: `agent:<имя>` (и когда запустил человек) или логин. */
     get author(): string {
         return this.actor.kind === 'agent' ? `agent:${this.actor.name}` : this.actor.login;
     }
@@ -155,14 +168,33 @@ export class WorkspaceContext {
         after: string,
     ): (Action & { decision: Decision; reason: string })[] {
         const actions = fileActions(path, before, after, (p) => matchesAny(p, CONFIG_PATHS));
-        if (this.rules) {
-            const rules = this.rules;
-            return actions.map((action) => ({ ...action, ...agentDecision(action, rules) }));
+        const login = this.actor.login;
+        let person: (Action & { decision: Decision; reason: string })[] = [];
+        if (login) {
+            const base = new Map(this.base);
+            if (before !== null) base.set(path, before);
+            person = checkChanges({
+                base,
+                changes: new Map([[path, after]]),
+                author: login,
+            }).actions;
         }
-        const login = (this.actor as { login: string }).login;
-        const base = new Map(this.base);
-        if (before !== null) base.set(path, before);
-        return checkChanges({ base, changes: new Map([[path, after]]), author: login }).actions;
+        if (!this.rules) return person;
+        const rules = this.rules;
+        return actions.map((action) => {
+            const agent = agentDecision(action, rules);
+            // Агент, запущенный человеком: решение человека по тому же действию, если строже.
+            // Комментарий агента подписан `agent:<имя>`, поэтому для человека важна только роль:
+            // комментировать может любой участник.
+            const own = action.name.startsWith('comment.')
+                ? this.hasRole
+                    ? undefined
+                    : person.find((p) => p.name === action.name)
+                : person.find((p) => p.name === action.name && p.field === action.field);
+            return own && RANK[own.decision] > RANK[agent.decision]
+                ? { ...action, decision: own.decision, reason: `${login}: ${own.reason}` }
+                : { ...action, ...agent };
+        });
     }
 
     /**

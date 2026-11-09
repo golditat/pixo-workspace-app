@@ -7,6 +7,7 @@ pub mod error;
 pub mod git;
 pub mod hosting;
 pub mod keychain;
+pub mod launch;
 pub mod secret;
 
 use std::sync::Arc;
@@ -54,6 +55,7 @@ pub fn run() {
             commands::repo_remove,
             commands::agent_detect,
             commands::agent_run,
+            commands::agent_launch,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение Tauri");

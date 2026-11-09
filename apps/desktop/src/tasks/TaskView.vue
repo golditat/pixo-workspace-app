@@ -9,6 +9,7 @@ import {
     type TaskCard,
 } from '@pixo/core';
 import {
+    Bot,
     Check,
     ChevronLeft,
     Clock,
@@ -19,7 +20,7 @@ import {
 } from 'lucide-vue-next';
 import { ref } from 'vue';
 
-import { PxAvatar, PxBadge, PxButton, PxCard } from '../ui';
+import { PxAvatar, PxBadge, PxButton, PxCard, PxPopover, PxSpinner } from '../ui';
 import CommentEditor from './CommentEditor.vue';
 import RichText from './RichText.vue';
 import type { ActivityView } from './types';
@@ -40,6 +41,8 @@ const {
     members = [],
     links = [],
     back = null,
+    agents = [],
+    agentRunning = null,
 } = defineProps<{
     card: TaskCard;
     label: string;
@@ -57,6 +60,9 @@ const {
     links?: readonly LinkOption[];
     // Ссылка назад над карточкой: «Доска», если открыли с доски.
     back?: string | null;
+    // Агенты пространства для запуска на задаче (P-33) и тот, что сейчас работает.
+    agents?: readonly { name: string; label: string }[];
+    agentRunning?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -69,6 +75,7 @@ const emit = defineEmits<{
     openLink: [target: string];
     source: [];
     back: [];
+    agent: [name: string];
 }>();
 
 const draft = ref('');
@@ -141,8 +148,46 @@ function sprintText(days: number): string {
                         TASK_TYPE_LABELS[card.type] ?? card.type
                     }}</span>
                     <PxBadge :tone="status.tone">{{ status.label }}</PxBadge>
+                    <span
+                        v-if="agentRunning"
+                        class="task-view__agent-running"
+                        role="status"
+                    >
+                        <PxSpinner />
+                        {{ agentRunning }} работает…
+                    </span>
+                    <PxPopover
+                        v-else-if="agents.length > 0"
+                        class="task-view__agents"
+                        label="Агент"
+                        align="end"
+                    >
+                        <template #icon>
+                            <Bot
+                                :size="16"
+                                :stroke-width="1.8"
+                                aria-hidden="true"
+                            />
+                        </template>
+                        <template #default="{ close }">
+                            <span class="task-view__menu-title">Запустить на задаче</span>
+                            <button
+                                v-for="agent in agents"
+                                :key="agent.name"
+                                type="button"
+                                class="task-view__menu-item"
+                                @click="
+                                    emit('agent', agent.name);
+                                    close();
+                                "
+                            >
+                                {{ agent.label }}
+                            </button>
+                        </template>
+                    </PxPopover>
                     <PxButton
                         class="task-view__source"
+                        :class="{ 'task-view__source--after': agentRunning || agents.length > 0 }"
                         variant="ghost"
                         size="sm"
                         @click="emit('source')"
@@ -561,6 +606,50 @@ function sprintText(days: number): string {
 
 .task-view__source {
     margin-left: auto;
+}
+
+.task-view__agents,
+.task-view__agent-running {
+    margin-left: auto;
+}
+
+.task-view__source--after {
+    margin-left: 0;
+}
+
+.task-view__agent-running {
+    display: inline-flex;
+    gap: var(--space-8);
+    align-items: center;
+    font: var(--text-small);
+    color: var(--text-2);
+}
+
+.task-view__menu-title {
+    padding: var(--space-4) var(--space-10);
+    font: var(--text-overline);
+    color: var(--text-muted);
+    letter-spacing: var(--tracking-overline);
+    text-transform: uppercase;
+}
+
+.task-view__menu-item {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-sm);
+    padding: var(--space-6) var(--space-10);
+    font: var(--text-small);
+    color: var(--text-strong);
+    text-align: left;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-8);
+}
+
+.task-view__menu-item:hover,
+.task-view__menu-item:focus-visible {
+    background: var(--surface-subtle);
 }
 
 .task-view__id {
