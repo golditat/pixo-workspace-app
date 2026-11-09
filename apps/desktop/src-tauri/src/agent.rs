@@ -5,9 +5,10 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::error::{Error, Result};
 
@@ -122,8 +123,9 @@ pub fn check_deny(patterns: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Аргументы запуска. Всё только на чтение: инструменты правки и команд выключены.
-pub fn args(kind: Kind, schema: &str, schema_file: &Path, deny: &[String]) -> Vec<String> {
+/// Аргументы запуска. Всё только на чтение: инструменты правки и команд выключены; `tools: false` —
+/// без инструментов вовсе (у Claude Code; Codex и Gemini — только на чтение).
+pub fn args(kind: Kind, schema: &str, schema_file: &Path, deny: &[String], tools: bool) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     match kind {
         Kind::Claude => {
@@ -134,15 +136,17 @@ pub fn args(kind: Kind, schema: &str, schema_file: &Path, deny: &[String]) -> Ve
                     "json",
                     "--json-schema",
                     schema,
-                    "--tools",
-                    "Read",
-                    "Grep",
-                    "Glob",
                     "--no-session-persistence",
+                    "--tools",
                 ]
                 .map(String::from),
             );
-            if !deny.is_empty() {
+            if tools {
+                args.extend(["Read", "Grep", "Glob"].map(String::from));
+            } else {
+                args.push(String::new());
+            }
+            if tools && !deny.is_empty() {
                 args.push("--disallowedTools".into());
                 for pattern in deny {
                     let path = pattern.trim_start_matches('/');
@@ -243,6 +247,7 @@ pub fn run(
     prompt: &str,
     schema: &str,
     deny: &[String],
+    tools: bool,
     timeout: Duration,
 ) -> Result<Output> {
     if !workspace.join(".git").exists() {
@@ -256,10 +261,56 @@ pub fn run(
     std::fs::create_dir_all(&dir).map_err(|e| Error::Other(e.to_string()))?;
     let schema_file = dir.join("schema.json");
     std::fs::write(&schema_file, schema).map_err(|e| Error::Other(e.to_string()))?;
-    let args = args(kind, schema, &schema_file, deny);
+    let args = args(kind, schema, &schema_file, deny, tools);
     let result = execute(&program, &args, workspace, prompt, timeout);
     let _ = std::fs::remove_file(&schema_file);
     result
+}
+
+/// Строка журнала `ai-requests.log` — без текста промпта и ответа (НФТ «Безопасность»).
+pub fn log_entry(
+    kind: Kind,
+    purpose: &str,
+    sources: &[String],
+    chars: usize,
+    result: &Result<Output>,
+    elapsed: Duration,
+    time: u64,
+) -> Value {
+    let (status, code) = match result {
+        Ok(out) if out.code == Some(0) => ("ok", out.code),
+        Ok(out) => ("failed", out.code),
+        Err(_) => ("error", None),
+    };
+    serde_json::json!({
+        "time": time,
+        "agent": kind.id(),
+        "purpose": purpose,
+        "sources": sources,
+        "chars": chars,
+        "status": status,
+        "code": code,
+        "seconds": (elapsed.as_secs_f64() * 10.0).round() / 10.0,
+    })
+}
+
+/// Дописать строку в журнал. Ошибка записи журнала запуск не ломает.
+pub fn append_log(dir: &Path, entry: &Value) {
+    let _ = std::fs::create_dir_all(dir);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("ai-requests.log"))
+    {
+        let _ = writeln!(file, "{entry}");
+    }
+}
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -279,6 +330,7 @@ mod tests {
             "{}",
             Path::new("/tmp/s.json"),
             &["finance/**".into(), "/secrets/**".into()],
+            true,
         );
         assert_eq!(
             args,
@@ -288,11 +340,11 @@ mod tests {
                 "json",
                 "--json-schema",
                 "{}",
+                "--no-session-persistence",
                 "--tools",
                 "Read",
                 "Grep",
                 "Glob",
-                "--no-session-persistence",
                 "--disallowedTools",
                 "Read(./finance/**)",
                 "Read(./secrets/**)",
@@ -301,13 +353,72 @@ mod tests {
     }
 
     #[test]
+    fn claude_without_tools() {
+        let args = args(
+            Kind::Claude,
+            "{}",
+            Path::new("/tmp/s.json"),
+            &["finance/**".into()],
+            false,
+        );
+        assert_eq!(args[args.len() - 2..], ["--tools", ""]);
+        assert!(!args.iter().any(|a| a.starts_with("Read")));
+    }
+
+    #[test]
+    fn log_without_text() {
+        let ok = Ok(Output {
+            stdout: "секрет ответа".into(),
+            stderr: String::new(),
+            code: Some(0),
+        });
+        let entry = log_entry(
+            Kind::Claude,
+            "ask",
+            &["docs/a.md#L3".into()],
+            120,
+            &ok,
+            Duration::from_millis(4321),
+            7,
+        );
+        assert_eq!(
+            entry,
+            serde_json::json!({
+                "time": 7, "agent": "claude", "purpose": "ask", "sources": ["docs/a.md#L3"],
+                "chars": 120, "status": "ok", "code": 0, "seconds": 4.3,
+            })
+        );
+        assert!(!entry.to_string().contains("секрет"));
+        let failed = Ok(Output {
+            stdout: String::new(),
+            stderr: String::new(),
+            code: Some(1),
+        });
+        assert_eq!(
+            log_entry(Kind::Codex, "estimate", &[], 1, &failed, Duration::ZERO, 0)["status"],
+            "failed"
+        );
+        let err = Err(Error::Other("x".into()));
+        assert_eq!(
+            log_entry(Kind::Gemini, "estimate", &[], 1, &err, Duration::ZERO, 0)["status"],
+            "error"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        append_log(dir.path(), &entry);
+        append_log(dir.path(), &entry);
+        let text = std::fs::read_to_string(dir.path().join("ai-requests.log")).unwrap();
+        assert_eq!(text.lines().count(), 2);
+        assert!(now() > 0);
+    }
+
+    #[test]
     fn codex_and_gemini() {
-        let codex = args(Kind::Codex, "{}", Path::new("/tmp/s.json"), &[]);
+        let codex = args(Kind::Codex, "{}", Path::new("/tmp/s.json"), &[], true);
         assert_eq!(codex[..3], ["exec", "--sandbox", "read-only"]);
         assert_eq!(codex.last().unwrap(), "-");
         assert!(codex.contains(&"/tmp/s.json".to_string()));
         assert_eq!(
-            args(Kind::Gemini, "{}", Path::new("/tmp/s.json"), &[]),
+            args(Kind::Gemini, "{}", Path::new("/tmp/s.json"), &[], true),
             ["--output-format", "json"]
         );
     }
@@ -348,7 +459,15 @@ mod tests {
     #[test]
     fn run_needs_git_workspace_and_json_schema() {
         let dir = tempfile::tempdir().unwrap();
-        let err = run(Kind::Claude, dir.path(), "x", "{}", &[], Duration::from_secs(1));
+        let err = run(
+            Kind::Claude,
+            dir.path(),
+            "x",
+            "{}",
+            &[],
+            true,
+            Duration::from_secs(1),
+        );
         assert!(matches!(err, Err(Error::BadPath(_))));
         std::fs::create_dir(dir.path().join(".git")).unwrap();
         let err = run(
@@ -357,6 +476,7 @@ mod tests {
             "x",
             "не json",
             &[],
+            true,
             Duration::from_secs(1),
         );
         assert!(err.unwrap_err().to_string().contains("не JSON"));
@@ -366,6 +486,7 @@ mod tests {
             "x",
             "{}",
             &["a b".into()],
+            true,
             Duration::from_secs(1),
         );
         assert!(err.unwrap_err().to_string().contains("Недопустимый"));

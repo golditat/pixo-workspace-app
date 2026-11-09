@@ -151,6 +151,7 @@ export const useBacklogStore = defineStore('backlog', () => {
                 }),
             });
             const answer = await agent.runner.run(kind, {
+                purpose: 'estimate',
                 prompt,
                 schema: estimateSchema(config.value),
                 deny: aiIgnoreDeny(workspace.aiIgnore),

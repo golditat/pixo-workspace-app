@@ -1,48 +1,30 @@
 <script setup lang="ts">
 import type { Answer } from '@pixo/search';
-import { FileText, KeyRound, ListChecks, RotateCcw, Sparkles } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { FileText, ListChecks, RotateCcw, Sparkles } from 'lucide-vue-next';
 
-import { PxBanner, PxButton, PxInput, PxSpinner } from '../ui';
+import { PxBanner, PxButton, PxSpinner } from '../ui';
 
-// Вкладка «Спросить» (M5): ответ Claude по фрагментам базы со сносками; сноска открывает файл на месте.
+// Вкладка «Спросить» (M5): ответ локального агента человека по фрагментам базы со сносками;
+// сноска открывает файл на месте.
 const {
-    keyState,
+    availability,
+    agentLabel = null,
     state,
     answer,
     error = null,
-    saveKey,
 } = defineProps<{
-    keyState: 'unknown' | 'missing' | 'ready';
+    /** Найден ли локальный агент; `unknown` — ещё ищем. */
+    availability: 'unknown' | 'missing' | 'ready';
+    agentLabel?: string | null;
     state: 'idle' | 'loading' | 'done' | 'error';
     answer: Answer | null;
     error?: string | null;
-    /** Сохранить ключ; исключение — текст ошибки под полем. */
-    saveKey: (key: string) => Promise<void>;
 }>();
 
 const emit = defineEmits<{
     ask: [];
     open: [path: string, line: number];
-    deleteKey: [];
 }>();
-
-const key = ref('');
-const keyError = ref<string | null>(null);
-const saving = ref(false);
-
-async function submitKey(): Promise<void> {
-    saving.value = true;
-    keyError.value = null;
-    try {
-        await saveKey(key.value);
-        key.value = '';
-    } catch (caught) {
-        keyError.value = caught instanceof Error ? caught.message : String(caught);
-    } finally {
-        saving.value = false;
-    }
-}
 
 function sourceOf(note: number) {
     return answer?.sources.find((s) => s.note === note);
@@ -51,57 +33,30 @@ function sourceOf(note: number) {
 
 <template>
     <div class="ask">
-        <form
-            v-if="keyState === 'missing'"
-            class="ask__key"
-            @submit.prevent="submitKey"
+        <p
+            v-if="availability === 'missing'"
+            class="ask__hint"
         >
-            <p class="ask__hint">
-                Чтобы спрашивать базу знаний, нужен ключ Claude API. Он хранится в связке ключей
-                системы и не попадает ни в репозиторий, ни в окно приложения.
-            </p>
-            <PxInput
-                v-model="key"
-                label="Ключ Claude API"
-                type="password"
-                placeholder="sk-ant-…"
-                :error="keyError ?? undefined"
-            />
-            <div class="ask__row">
-                <PxButton
-                    type="submit"
-                    size="sm"
-                    :loading="saving"
-                    :disabled="!key.trim()"
-                >
-                    <template #icon>
-                        <KeyRound
-                            :size="16"
-                            :stroke-width="2"
-                            aria-hidden="true"
-                        />
-                    </template>
-                    Сохранить ключ
-                </PxButton>
-                <a
-                    href="https://console.anthropic.com/settings/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="ask__link"
-                >
-                    Где взять ключ
-                </a>
-            </div>
-        </form>
+            Отвечает ваш локальный агент — установите Claude Code, Codex CLI или Gemini CLI. Ключи
+            ИИ приложению не нужны: агент работает по вашей подписке.
+        </p>
+        <div
+            v-else-if="availability === 'unknown'"
+            class="ask__loading"
+            role="status"
+        >
+            <PxSpinner />
+            Ищем локального агента…
+        </div>
 
-        <template v-else-if="keyState === 'ready'">
+        <template v-else>
             <div
                 v-if="state === 'idle'"
                 class="ask__idle"
             >
                 <p class="ask__hint">
                     Enter — ответ по 8 лучшим фрагментам базы со ссылками на источники. Файлы из
-                    <code>.aiignore</code> в Claude не отправляются.
+                    <code>.aiignore</code> агенту не отправляются.
                 </p>
                 <PxButton
                     size="sm"
@@ -124,7 +79,7 @@ function sourceOf(note: number) {
                 role="status"
             >
                 <PxSpinner />
-                Ищем фрагменты и спрашиваем Claude…
+                Ищем фрагменты, отвечает {{ agentLabel ?? 'агент' }}…
             </div>
 
             <div
@@ -153,12 +108,6 @@ function sourceOf(note: number) {
                 class="ask__answer"
                 aria-live="polite"
             >
-                <PxBanner
-                    v-if="answer.refused"
-                    tone="warning"
-                >
-                    Claude не стал отвечать на этот вопрос.
-                </PxBanner>
                 <p
                     class="ask__text"
                     :class="{ 'ask__text--muted': answer.insufficient }"
@@ -183,12 +132,6 @@ function sourceOf(note: number) {
                             {{ note }}
                         </button></template
                     >
-                </p>
-                <p
-                    v-if="answer.truncated"
-                    class="ask__hint"
-                >
-                    Ответ оборвался — уточните вопрос.
                 </p>
                 <ol
                     v-if="answer.sources.length > 0"
@@ -236,15 +179,7 @@ function sourceOf(note: number) {
                 <span v-if="answer && state === 'done'">
                     Ответ по {{ answer.used }} фрагментам базы ·
                 </span>
-                Claude API ·
-                <button
-                    type="button"
-                    class="ask__link ask__link--button"
-                    @mousedown.prevent
-                    @click="emit('deleteKey')"
-                >
-                    Удалить ключ
-                </button>
+                Отвечает {{ agentLabel ?? 'агент' }} на этом компьютере
             </p>
         </template>
     </div>
@@ -258,7 +193,6 @@ function sourceOf(note: number) {
     padding: var(--space-4) var(--space-10);
 }
 
-.ask__key,
 .ask__idle,
 .ask__error,
 .ask__answer {
@@ -266,16 +200,6 @@ function sourceOf(note: number) {
     flex-direction: column;
     gap: var(--space-12);
     align-items: flex-start;
-}
-
-.ask__key {
-    align-items: stretch;
-}
-
-.ask__row {
-    display: flex;
-    gap: var(--space-12);
-    align-items: center;
 }
 
 .ask__hint,
@@ -381,20 +305,5 @@ function sourceOf(note: number) {
 .ask__source-heading {
     font-weight: 600;
     color: var(--text-muted);
-}
-
-.ask__link {
-    font: var(--text-small);
-    font-weight: 700;
-    color: var(--primary);
-}
-
-.ask__link--button {
-    padding: 0;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    background: none;
-    border: 0;
 }
 </style>

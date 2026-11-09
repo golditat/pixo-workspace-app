@@ -44,6 +44,7 @@ describe('шаблон пространства', () => {
             '.gitlab/CODEOWNERS',
             '.gitlab/merge_request_templates/Default.md',
             '.gitlab/policy-check.gitlab-ci.yml',
+            '.pixo/prompts/ask.md',
             '.pixo/prompts/estimate.md',
             'CLAUDE.md',
             'access.yml',
