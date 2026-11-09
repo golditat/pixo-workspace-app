@@ -173,6 +173,18 @@ function setSprintStatus(text: string, status: SprintStatus): string {
     );
 }
 
+/** Ёмкость спринта в его файле (`capacity_sp`). */
+export function setSprintCapacity(text: string, capacity: number): string {
+    if (splitMarkdown(text).yaml === null) return text;
+    const parsed = parseMarkdown(text);
+    if (!parsed.success || !(capacity > 0) || parsed.file.data.capacity_sp === capacity)
+        return text;
+    return serializeMarkdown(
+        { ...parsed.file, data: { ...parsed.file.data, capacity_sp: capacity } },
+        SPRINT_FIELD_ORDER,
+    );
+}
+
 /** Начать спринт. Активный спринт один — если уже идёт другой, ошибка. */
 export function startSprint(
     texts: ReadonlyMap<string, string>,

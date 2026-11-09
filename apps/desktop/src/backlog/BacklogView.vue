@@ -7,11 +7,22 @@ import {
     formatScore,
     formatScoreValue,
     type Framework,
+    type MatrixAxes,
+    type MatrixPoint,
     parseScoreInput,
     plural,
     type ScoreFieldInfo,
 } from '@pixo/core';
-import { CircleAlert, Lock, Pin, PinOff, Sparkles } from 'lucide-vue-next';
+import {
+    ArrowDown,
+    ArrowUp,
+    CircleAlert,
+    FlaskConical,
+    Lock,
+    Pin,
+    PinOff,
+    Sparkles,
+} from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 
 import {
@@ -22,11 +33,26 @@ import {
     PxInput,
     PxModal,
     PxPopover,
+    PxSegmented,
     PxSpinner,
 } from '../ui';
+import ValueEffortMatrix from './ValueEffortMatrix.vue';
 
 // Бэклог (экран 5, M6): очередь по формуле, граница спринта, правка критериев в ячейке, закрепление.
-const { backlog, columns, framework, formula, epics, canEdit, ai } = defineProps<{
+const {
+    backlog,
+    columns,
+    framework,
+    formula,
+    epics,
+    canEdit,
+    ai,
+    whatIf = false,
+    changes = 0,
+    shifts = new Map<string, number>(),
+    axes = null,
+    points = [],
+} = defineProps<{
     backlog: Backlog;
     columns: ScoreFieldInfo[];
     framework: Framework;
@@ -43,6 +69,15 @@ const { backlog, columns, framework, formula, epics, canEdit, ai } = defineProps
         busy: boolean;
         reasons: { task: string; reason: string; similar: string[] }[];
     };
+    /** «Что если» (BL-7): черновик в памяти. */
+    whatIf?: boolean;
+    /** Сколько изменений в черновике. */
+    changes?: number;
+    /** Сдвиг мест относительно очереди без черновика: путь → +вверх / −вниз. */
+    shifts?: ReadonlyMap<string, number>;
+    /** Матрица «Ценность × усилия» (BL-6); `null` — у формулы её нет. */
+    axes?: MatrixAxes | null;
+    points?: MatrixPoint[];
 }>();
 
 const emit = defineEmits<{
@@ -55,7 +90,27 @@ const emit = defineEmits<{
     suggest: [];
     confirmAll: [];
     agent: [kind: AgentKind];
+    values: [path: string, values: Record<string, number>];
+    startWhatIf: [];
+    applyWhatIf: [];
+    resetWhatIf: [];
+    capacity: [capacity: number | null];
 }>();
+
+const view = defineModel<'table' | 'matrix'>('view', { default: 'table' });
+/** Закреплять, собирать спринт и звать агента — не в черновике. */
+const canAct = computed(() => canEdit && !whatIf);
+
+const draftCapacity = ref('');
+function submitCapacity(): void {
+    const text = draftCapacity.value.trim().replace(',', '.');
+    const number = text === '' ? null : Number(text);
+    emit('capacity', number !== null && Number.isFinite(number) && number > 0 ? number : null);
+}
+function startDraft(): void {
+    draftCapacity.value = backlog.sprint ? String(backlog.sprint.capacity) : '';
+    emit('startWhatIf');
+}
 
 const showReasons = ref(false);
 const aiTitle = computed(() =>
@@ -219,7 +274,7 @@ const warnings = computed(() =>
                 <span class="backlog__subtitle">{{ subtitle }}</span>
             </div>
             <PxButton
-                v-if="canEdit && backlog.sprint"
+                v-if="canAct && backlog.sprint"
                 :disabled="toAdd.length === 0"
                 :title="toAdd.length === 0 ? 'Все задачи выше границы уже в спринте' : undefined"
                 @click="assembling = true"
@@ -228,11 +283,22 @@ const warnings = computed(() =>
             </PxButton>
         </div>
 
-        <div
-            v-if="epics.length > 0"
-            class="backlog__filters"
-        >
+        <div class="backlog__filters">
+            <PxSegmented
+                v-model="view"
+                label="Вид бэклога"
+                :options="[
+                    { value: 'table', label: 'Таблица' },
+                    { value: 'matrix', label: 'Ценность × усилия' },
+                ]"
+            />
+            <span
+                v-if="epics.length > 0"
+                class="backlog__divider"
+                aria-hidden="true"
+            />
             <PxChip
+                v-if="epics.length > 0"
                 selectable
                 :selected="epic === null"
                 @update:selected="epic = null"
@@ -248,6 +314,69 @@ const warnings = computed(() =>
             >
                 {{ item.label }}
             </PxChip>
+            <span class="backlog__spacer" />
+            <PxButton
+                v-if="canEdit && !whatIf"
+                variant="secondary"
+                size="sm"
+                @click="startDraft"
+            >
+                <template #icon>
+                    <FlaskConical
+                        :size="16"
+                        :stroke-width="2"
+                        aria-hidden="true"
+                    />
+                </template>
+                Что если
+            </PxButton>
+        </div>
+
+        <div
+            v-if="whatIf"
+            class="backlog__draft"
+            role="region"
+            aria-label="Черновик «Что если»"
+        >
+            <FlaskConical
+                class="backlog__draft-icon"
+                :size="20"
+                :stroke-width="1.8"
+                aria-hidden="true"
+            />
+            <span class="backlog__draft-text">
+                <strong>Черновик «Что если».</strong>
+                Оценки, формула и ёмкость меняются только здесь — в файлы ничего не пишется, пока не
+                нажмёте «Применить». Изменений: {{ changes }}.
+            </span>
+            <form
+                v-if="backlog.sprint"
+                class="backlog__draft-capacity"
+                @submit.prevent="submitCapacity"
+            >
+                <PxInput
+                    v-model="draftCapacity"
+                    size="sm"
+                    label="Ёмкость спринта, SP"
+                    @focusout="submitCapacity"
+                />
+            </form>
+            <div class="backlog__draft-actions">
+                <PxButton
+                    size="sm"
+                    :disabled="changes === 0"
+                    @click="emit('applyWhatIf')"
+                >
+                    Применить
+                </PxButton>
+                <PxButton
+                    size="sm"
+                    variant="ghost"
+                    @click="emit('resetWhatIf')"
+                >
+                    Сбросить
+                </PxButton>
+            </div>
         </div>
 
         <PxBanner
@@ -263,7 +392,36 @@ const warnings = computed(() =>
                 class="backlog__table-card"
                 aria-label="Очередь задач"
             >
-                <div class="backlog__scroll">
+                <template v-if="view === 'matrix'">
+                    <ValueEffortMatrix
+                        v-if="axes && points.length > 0"
+                        :points="
+                            points.filter(
+                                (p) =>
+                                    epic === null ||
+                                    backlog.rows.find((r) => r.path === p.path)?.epic === epic,
+                            )
+                        "
+                        :axes="axes"
+                        :can-edit="canEdit"
+                        @move="(path, values) => emit('values', path, values)"
+                        @open="(path) => emit('open', path)"
+                    />
+                    <p
+                        v-else
+                        class="backlog__empty"
+                    >
+                        {{
+                            axes
+                                ? 'Нет задач со всеми оценками для матрицы — заполните их в таблице.'
+                                : 'Матрица «Ценность × усилия» есть для RICE и WSJF.'
+                        }}
+                    </p>
+                </template>
+                <div
+                    v-else
+                    class="backlog__scroll"
+                >
                     <table class="backlog__table">
                         <thead>
                             <tr>
@@ -300,7 +458,7 @@ const warnings = computed(() =>
                                     SP
                                 </th>
                                 <th
-                                    v-if="canEdit"
+                                    v-if="canAct"
                                     scope="col"
                                     class="backlog__actions"
                                 >
@@ -317,7 +475,7 @@ const warnings = computed(() =>
                                     v-if="boundaryBefore === row.path"
                                     class="backlog__boundary"
                                 >
-                                    <td :colspan="columns.length + (canEdit ? 5 : 4)">
+                                    <td :colspan="columns.length + (canAct ? 5 : 4)">
                                         <div class="backlog__boundary-line">
                                             <span>Граница спринта {{ backlog.sprint?.id }}</span>
                                             <span
@@ -341,6 +499,34 @@ const warnings = computed(() =>
                                             aria-label="Закреплена"
                                         />
                                         <template v-else>{{ row.position }}</template>
+                                        <span
+                                            v-if="shifts.get(row.path)"
+                                            class="backlog__shift"
+                                            :class="
+                                                (shifts.get(row.path) ?? 0) > 0
+                                                    ? 'backlog__shift--up'
+                                                    : 'backlog__shift--down'
+                                            "
+                                            :aria-label="
+                                                (shifts.get(row.path) ?? 0) > 0
+                                                    ? `Поднялась на ${shifts.get(row.path)}`
+                                                    : `Опустилась на ${-(shifts.get(row.path) ?? 0)}`
+                                            "
+                                        >
+                                            <ArrowUp
+                                                v-if="(shifts.get(row.path) ?? 0) > 0"
+                                                :size="12"
+                                                :stroke-width="2.4"
+                                                aria-hidden="true"
+                                            />
+                                            <ArrowDown
+                                                v-else
+                                                :size="12"
+                                                :stroke-width="2.4"
+                                                aria-hidden="true"
+                                            />
+                                            {{ Math.abs(shifts.get(row.path) ?? 0) }}
+                                        </span>
                                     </td>
                                     <td class="backlog__task">
                                         <div class="backlog__task-body">
@@ -492,7 +678,7 @@ const warnings = computed(() =>
                                         {{ row.estimate ?? '—' }}
                                     </td>
                                     <td
-                                        v-if="canEdit"
+                                        v-if="canAct"
                                         class="backlog__actions"
                                     >
                                         <PxIconButton
@@ -524,7 +710,7 @@ const warnings = computed(() =>
                                 v-if="boundaryBefore === ''"
                                 class="backlog__boundary"
                             >
-                                <td :colspan="columns.length + (canEdit ? 5 : 4)">
+                                <td :colspan="columns.length + (canAct ? 5 : 4)">
                                     <div class="backlog__boundary-line">
                                         <span>Граница спринта {{ backlog.sprint?.id }}</span>
                                         <span
@@ -623,7 +809,7 @@ const warnings = computed(() =>
                         Gemini CLI.
                     </span>
                     <div
-                        v-if="canEdit"
+                        v-if="canAct"
                         class="backlog__ai-actions"
                     >
                         <PxButton
@@ -796,6 +982,64 @@ const warnings = computed(() =>
     margin: 0;
     font: var(--text-small);
     color: var(--text-strong);
+}
+
+.backlog__divider {
+    width: var(--line);
+    height: var(--space-28);
+    background: var(--border);
+}
+
+.backlog__spacer {
+    flex: 1;
+}
+
+.backlog__draft {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-12) var(--space-16);
+    align-items: center;
+    padding: var(--space-16) var(--space-20);
+    background: var(--primary-tint);
+    border: var(--line) solid var(--primary-soft);
+    border-radius: var(--radius-20);
+}
+
+.backlog__draft-icon {
+    flex-shrink: 0;
+    color: var(--primary);
+}
+
+.backlog__draft-text {
+    flex: 1 1 var(--search-w);
+    font: var(--text-small);
+    color: var(--text-strong);
+}
+
+.backlog__draft-capacity {
+    width: var(--backlog-cell-edit);
+}
+
+.backlog__draft-actions {
+    display: flex;
+    gap: var(--space-8);
+}
+
+.backlog__shift {
+    display: inline-flex;
+    gap: var(--nudge);
+    align-items: center;
+    margin-left: var(--space-4);
+    font: var(--text-caption);
+    font-weight: 800;
+}
+
+.backlog__shift--up {
+    color: var(--success-text);
+}
+
+.backlog__shift--down {
+    color: var(--danger-text);
 }
 
 .backlog__heading {

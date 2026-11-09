@@ -1,4 +1,4 @@
-import { AGENT_LABELS,aiIgnoreDeny } from '@pixo/core';
+import { AGENT_LABELS, aiIgnoreDeny } from '@pixo/core';
 import {
     type Answer,
     ASK_PROMPT_PATH,

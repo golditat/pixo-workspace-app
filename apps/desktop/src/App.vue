@@ -197,6 +197,14 @@ async function assembleSprint(id: string, paths: string[]): Promise<void> {
     sync.notify(warning ?? `В спринт ${id} добавлено задач: ${paths.length}`);
 }
 
+async function applyWhatIf(): Promise<void> {
+    const files = await backlog.applyWhatIf();
+    if (files > 0)
+        sync.notify(
+            `Черновик применён: ${files} ${plural(files, 'файл', 'файла', 'файлов')} одним коммитом`,
+        );
+}
+
 async function suggestEstimates(): Promise<void> {
     const message = await backlog.suggest();
     if (message) sync.notify(message);
@@ -565,12 +573,18 @@ const syncTone = computed<SyncTone>(() => {
         <BacklogView
             v-else-if="workspace.port && section === 'backlog' && !boardTask"
             v-model:epic="backlog.epic"
+            v-model:view="backlog.view"
             :backlog="backlog.backlog"
             :columns="backlog.config.columns"
             :framework="backlog.config.framework"
             :formula="formulaText(backlog.config)"
             :epics="backlog.epics"
             :can-edit="backlog.canEdit"
+            :what-if="backlog.whatIf"
+            :changes="backlog.changes"
+            :shifts="backlog.shifts"
+            :axes="backlog.axes"
+            :points="backlog.points"
             :ai="{
                 count: backlog.aiCount,
                 candidates: backlog.candidates.length,
@@ -588,6 +602,11 @@ const syncTone = computed<SyncTone>(() => {
             @suggest="suggestEstimates"
             @confirm-all="confirmEstimates"
             @agent="agent.choose"
+            @values="backlog.setValues"
+            @start-what-if="backlog.startWhatIf"
+            @apply-what-if="applyWhatIf"
+            @reset-what-if="backlog.resetWhatIf"
+            @capacity="backlog.setDraftCapacity"
         />
         <SprintView
             v-else-if="openFile && sprints.sprint && !taskSource"
