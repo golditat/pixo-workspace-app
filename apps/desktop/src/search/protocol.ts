@@ -5,7 +5,8 @@ export type SearchRequest =
     | { type: 'build'; files: [string, string][] }
     | { type: 'update'; changes: [string, string | null][] }
     | { type: 'aiignore'; text: string | null }
-    | { type: 'semantic' }
+    /** Включить (качать модель) или выключить смысловой поиск — `ai.embeddings` из workspace.yml. */
+    | { type: 'semantic'; on: boolean }
     | { type: 'search'; id: number; query: string; options: SearchOptions }
     | { type: 'retrieve'; id: number; query: string; options: SearchOptions };
 

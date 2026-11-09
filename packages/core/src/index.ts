@@ -1,4 +1,5 @@
 export * from './access';
+export * from './ai';
 export * from './comments';
 export * from './docs';
 export * from './editor';

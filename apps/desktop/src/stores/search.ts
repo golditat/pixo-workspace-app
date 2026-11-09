@@ -12,10 +12,11 @@ import { useWorkspaceStore } from './workspace';
 const DEBOUNCE_MS = 80;
 
 /**
- * Смысловой поиск включён в приложении; в веб-сборке (dev, e2e) — только с `?semantic=1`, чтобы
- * тесты не качали модель на 140 МБ.
+ * Смысловой поиск включён в приложении, если `ai.embeddings` в workspace.yml не `off`; в веб-сборке
+ * (dev, e2e) — только с `?semantic=1`, чтобы тесты не качали модель на 140 МБ.
  */
-export function semanticWanted(): boolean {
+export function semanticWanted(embeddings: 'local' | 'off' = 'local'): boolean {
+    if (embeddings === 'off') return false;
     return isTauri() || new URLSearchParams(globalThis.location?.search ?? '').has('semantic');
 }
 
@@ -43,7 +44,7 @@ export const useSearchStore = defineStore('search', () => {
                 });
                 client.setAiIgnore(workspace.aiIgnore);
                 client.build(texts);
-                if (semanticWanted()) client.enableSemantic();
+                client.setSemantic(semanticWanted(workspace.ai.embeddings));
             } else {
                 const changes = new Map<string, string | null>();
                 for (const [path, text] of texts)
@@ -55,6 +56,16 @@ export const useSearchStore = defineStore('search', () => {
             if (query.value.trim()) void run();
         },
         { immediate: true },
+    );
+
+    // workspace.yml и .aiignore читаются позже текстов и меняются после pull.
+    watch(
+        () => workspace.aiIgnore,
+        (text) => client?.setAiIgnore(text),
+    );
+    watch(
+        () => workspace.ai.embeddings,
+        (embeddings) => client?.setSemantic(semanticWanted(embeddings)),
     );
 
     let timer: ReturnType<typeof setTimeout> | null = null;

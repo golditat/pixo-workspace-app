@@ -39,6 +39,13 @@ test('вопрос → ответ со сносками; сноска откры
     });
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.length).toBeLessThanOrEqual(8);
+    // Модель — `ai.model` из workspace.yml демо.
+    const model = await page.evaluate(
+        () =>
+            (window as unknown as { __pixoAsk: { lastRequest: { model: string } } }).__pixoAsk
+                .lastRequest.model,
+    );
+    expect(model).toBe('claude-sonnet-5-5');
     expect(sent.every((s) => /\.md#L\d+$/.test(s ?? ''))).toBe(true);
 
     const first = sources.getByRole('button').first();

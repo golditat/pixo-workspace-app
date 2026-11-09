@@ -12,7 +12,12 @@ export interface Answerer {
     /** Сохранить ключ (проверяется запросом к API). */
     setKey(key: string): Promise<void>;
     deleteKey(): Promise<void>;
-    answer(question: string, fragments: readonly Fragment[]): Promise<Message>;
+    /** `model` — `ai.model` из workspace.yml; нет — модель по умолчанию. */
+    answer(
+        question: string,
+        fragments: readonly Fragment[],
+        model: string | null,
+    ): Promise<Message>;
 }
 
 /** Ошибка вызова Rust: `{ kind, message }`. */
@@ -40,8 +45,12 @@ export class ClaudeAnswerer implements Answerer {
         await invoke('ai_key_delete');
     }
 
-    answer(question: string, fragments: readonly Fragment[]): Promise<Message> {
-        return this.client.beta.messages.create(buildAskRequest(question, fragments));
+    answer(
+        question: string,
+        fragments: readonly Fragment[],
+        model: string | null,
+    ): Promise<Message> {
+        return this.client.beta.messages.create(buildAskRequest(question, fragments, model));
     }
 }
 
@@ -100,8 +109,12 @@ export class DemoAnswerer implements Answerer {
         return Promise.resolve();
     }
 
-    answer(question: string, fragments: readonly Fragment[]): Promise<Message> {
-        this.lastRequest = buildAskRequest(question, fragments);
+    answer(
+        question: string,
+        fragments: readonly Fragment[],
+        model: string | null,
+    ): Promise<Message> {
+        this.lastRequest = buildAskRequest(question, fragments, model);
         const content = fragments.slice(0, 2).flatMap((fragment, index) => [
             { type: 'text', text: index === 0 ? 'По базе знаний: ' : ' ', citations: null },
             {

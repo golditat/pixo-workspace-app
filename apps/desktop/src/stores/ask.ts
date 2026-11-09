@@ -5,6 +5,7 @@ import { ref, shallowRef } from 'vue';
 
 import { askErrorText, createAnswerer } from '../ask/answerer';
 import { useSearchStore } from './search';
+import { useWorkspaceStore } from './workspace';
 
 /**
  * «Спросить» (M5): вопрос → 8 лучших фрагментов (воркер поиска, без `.aiignore`) → Claude API →
@@ -12,6 +13,7 @@ import { useSearchStore } from './search';
  */
 export const useAskStore = defineStore('ask', () => {
     const search = useSearchStore();
+    const workspace = useWorkspaceStore();
     const answerer = shallowRef(createAnswerer());
     const key = ref<'unknown' | 'missing' | 'ready'>('unknown');
     const question = ref('');
@@ -49,7 +51,10 @@ export const useAskStore = defineStore('ask', () => {
             const result =
                 fragments.length === 0
                     ? emptyAnswer()
-                    : parseAnswer(await answerer.value.answer(value, fragments), fragments);
+                    : parseAnswer(
+                          await answerer.value.answer(value, fragments, workspace.ai.model),
+                          fragments,
+                      );
             if (current !== ticket) return;
             answer.value = result;
             state.value = 'done';

@@ -12,6 +12,7 @@ import type { SemanticStatus } from '../src/search/protocol';
 import SearchBox from '../src/search/SearchBox.vue';
 import { downloadPercent, serialEmbedder } from '../src/search/semantic';
 import { semanticLabel } from '../src/search/semantic-label';
+import { semanticWanted } from '../src/stores/search';
 
 const options = { me: 'margarita-p', statuses: DEFAULT_STATUSES };
 
@@ -73,8 +74,8 @@ describe('смысловой поиск в приложении', () => {
         client.onStatus((status) => statuses.push(status));
         client.setAiIgnore('finance/**\n');
         client.build(FILES);
-        client.enableSemantic();
-        client.enableSemantic();
+        client.setSemantic(true);
+        client.setSemantic(true);
 
         const early = await client.search('вознаграждение', options);
         expect(early.mode).toBe('fulltext');
@@ -99,12 +100,76 @@ describe('смысловой поиск в приложении', () => {
         expect(open.ranked).toContain('finance/budget.md');
     });
 
+    it('embeddings: off — модель не грузится, только полнотекст; включили — догружается', async () => {
+        const statuses: SemanticStatus[] = [];
+        let loads = 0;
+        const client = new InlineSearch({
+            open: async () => ({
+                modelCache: modelCache(await openSemanticDb()),
+                vectorCache: memoryVectors(),
+            }),
+            loadEmbedder: async () => {
+                loads += 1;
+                return fakeEmbedder();
+            },
+        });
+        client.onStatus((status) => statuses.push(status));
+        client.build(FILES);
+        client.setSemantic(false);
+        await until(() => statuses.at(-1)?.state === 'off');
+        expect(loads).toBe(0);
+        expect((await client.search('вознаграждение', options)).mode).toBe('fulltext');
+
+        client.setSemantic(true);
+        await until(() => statuses.at(-1)?.state === 'ready');
+        expect((await client.search('вознаграждение', options)).mode).toBe('hybrid');
+
+        // Выключили — сразу полнотекст; снова включили — модель уже в памяти.
+        client.setSemantic(false);
+        await until(() => statuses.at(-1)?.state === 'off');
+        expect((await client.search('вознаграждение', options)).mode).toBe('fulltext');
+        client.setSemantic(true);
+        await until(() => statuses.at(-1)?.state === 'ready');
+        expect((await client.search('вознаграждение', options)).mode).toBe('hybrid');
+        expect(loads).toBe(1);
+    });
+
+    it('выключили, пока модель качалась, — грузится, но не включается', async () => {
+        const statuses: SemanticStatus[] = [];
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        let loaded = false;
+        const client = new InlineSearch({
+            open: async () => ({
+                modelCache: modelCache(await openSemanticDb()),
+                vectorCache: memoryVectors(),
+            }),
+            loadEmbedder: async (_cache, onPercent) => {
+                await gate;
+                onPercent(100);
+                loaded = true;
+                return fakeEmbedder();
+            },
+        });
+        client.onStatus((status) => statuses.push(status));
+        client.build(FILES);
+        client.setSemantic(true);
+        await until(() => statuses.at(-1)?.state === 'loading');
+        client.setSemantic(false);
+        await until(() => statuses.at(-1)?.state === 'off');
+        release();
+        await until(() => loaded);
+        await new Promise((r) => setTimeout(r, 20));
+        expect(statuses.at(-1)?.state).toBe('off');
+        expect((await client.search('вознаграждение', options)).mode).toBe('fulltext');
+    });
+
     it('модель не загрузилась — ошибка в статусе, поиск по словам работает', async () => {
         const statuses: SemanticStatus[] = [];
         const client = new InlineSearch();
         client.onStatus((status) => statuses.push(status));
         client.build(FILES);
-        client.enableSemantic();
+        client.setSemantic(true);
         await until(() => statuses.at(-1)?.state === 'error');
         const found = await client.search('бюджет', options);
         expect(found.mode).toBe('fulltext');
@@ -128,12 +193,23 @@ describe('смысловой поиск в приложении', () => {
         });
         client.onStatus((status) => statuses.push(status));
         client.build(FILES);
-        client.enableSemantic();
+        client.setSemantic(true);
         await until(() => statuses.at(-1)?.state === 'ready');
         broken = true;
         expect((await client.search('бюджет', options)).mode).toBe('fulltext');
         client.update(new Map([['docs/new.md', '# Новое\nТекст.']]));
         await until(() => statuses.at(-1)?.state === 'error');
+    });
+});
+
+describe('включение смыслового поиска', () => {
+    it('off в workspace.yml выключает и в приложении, и с ?semantic=1', () => {
+        expect(semanticWanted()).toBe(false);
+        window.history.replaceState(null, '', '/?semantic=1');
+        expect(semanticWanted()).toBe(true);
+        expect(semanticWanted('local')).toBe(true);
+        expect(semanticWanted('off')).toBe(false);
+        window.history.replaceState(null, '', '/');
     });
 });
 

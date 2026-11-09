@@ -9,7 +9,7 @@ import type { Fragment, SearchKind } from './fragments';
 type MessageParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type Message = Anthropic.Beta.Messages.BetaMessage;
 
-/** Модель ответов. */
+/** Модель ответов по умолчанию; `ai.model` из workspace.yml её заменяет. */
 export const ASK_MODEL = 'claude-opus-5-5';
 
 /** Сервер сам повторит запрос на запасной модели, если основная откажется отвечать. */
@@ -40,9 +40,13 @@ function fragmentTitle(fragment: Fragment): string {
 }
 
 /** Тело запроса к Messages API: фрагменты с цитатами и вопрос. */
-export function buildAskRequest(question: string, fragments: readonly Fragment[]): MessageParams {
+export function buildAskRequest(
+    question: string,
+    fragments: readonly Fragment[],
+    model: string | null = null,
+): MessageParams {
     return {
-        model: ASK_MODEL,
+        model: model ?? ASK_MODEL,
         max_tokens: 16000,
         betas: ASK_BETAS,
         fallbacks: 'default',

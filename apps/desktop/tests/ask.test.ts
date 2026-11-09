@@ -32,6 +32,7 @@ const FILES = {
         '---\ntitle: Выплаты\n---\n# Выплаты\n\nВыплата исполнителю уходит через СБП после подписания акта.\n\n## Сроки\n\nДеньги приходят за минуту.\n',
     'finance/salaries.md': '# Зарплаты\nВыплата зарплаты сотрудникам 5 числа.\n',
     '.aiignore': 'finance/**\n',
+    'workspace.yml': 'ai:\n  model: claude-sonnet-5-5\n',
 };
 
 beforeEach(() => {
@@ -198,10 +199,13 @@ describe('кто отвечает', () => {
                 line: 1,
             },
         ];
-        const message = await demo.answer('вопрос', fragments);
+        const message = await demo.answer('вопрос', fragments, null);
         const texts = message.content.map((b) => (b.type === 'text' ? b.text : ''));
         expect(texts).toEqual(['По базе знаний: ', 'Первое.', ' ', 'Без точки']);
         expect(demo.lastRequest?.messages[0]?.content).toHaveLength(3);
+        expect(demo.lastRequest?.model).toBe(ASK_MODEL);
+        await demo.answer('вопрос', fragments, 'claude-sonnet-5-5');
+        expect(demo.lastRequest?.model).toBe('claude-sonnet-5-5');
         expect((globalThis as { __pixoAsk?: unknown }).__pixoAsk).toBeUndefined();
         expect(createAnswerer()).toBeInstanceOf(DemoAnswerer);
         expect((globalThis as { __pixoAsk?: unknown }).__pixoAsk).toBeInstanceOf(DemoAnswerer);
@@ -210,15 +214,18 @@ describe('кто отвечает', () => {
 
 function fakeAnswerer(
     reply: (fragments: readonly Fragment[]) => Promise<Message>,
-): Answerer & { asked: Fragment[][] } {
+): Answerer & { asked: Fragment[][]; models: (string | null)[] } {
     const asked: Fragment[][] = [];
+    const models: (string | null)[] = [];
     return {
         asked,
+        models,
         hasKey: async () => true,
         setKey: async () => undefined,
         deleteKey: async () => undefined,
-        answer: async (_q, fragments) => {
+        answer: async (_q, fragments, model) => {
             asked.push([...fragments]);
+            models.push(model);
             return reply(fragments);
         },
     };
@@ -273,6 +280,8 @@ describe('стор «Спросить»', () => {
         const sent = answerer.asked[0] ?? [];
         expect(sent.length).toBeGreaterThan(0);
         expect(sent.map((f) => f.path)).not.toContain('finance/salaries.md');
+        // Модель — из `ai.model` workspace.yml.
+        expect(answerer.models[0]).toBe('claude-sonnet-5-5');
         expect(ask.answer?.sources[0]?.path).toBe('docs/payouts.md');
         ask.reset();
         expect(ask.state).toBe('idle');
