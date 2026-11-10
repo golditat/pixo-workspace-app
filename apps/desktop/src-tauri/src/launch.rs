@@ -47,6 +47,8 @@ pub struct Launch<'a> {
     pub prompt: &'a str,
     pub schema: &'a str,
     pub timeout: Duration,
+    /// Конфиг агента вместо `agents/<имя>.yml` — пробный запуск с экрана настройки (P-36).
+    pub config: Option<&'a str>,
 }
 
 fn bad(message: impl Into<String>) -> Error {
@@ -214,7 +216,13 @@ pub fn launch(job: &Launch, node: &Path, server: &Path) -> Result<Launched> {
         locate_program(job.kind.id()).ok_or_else(|| bad(format!("{} не установлен", job.kind.id())))?;
     let dir = run_dir()?;
     let result = (|| {
-        let server_args = server_args(server, job.workspace, job.agent, job.login, &dir);
+        let mut server_args = server_args(server, job.workspace, job.agent, job.login, &dir);
+        if let Some(config) = job.config {
+            let file = dir.join("agent.yml");
+            std::fs::write(&file, config).map_err(|e| bad(e.to_string()))?;
+            server_args.push("--config".into());
+            server_args.push(file.to_string_lossy().into_owned());
+        }
         let mcp = serde_json::json!({
             "mcpServers": { "pixo": { "command": node, "args": server_args } }
         });
@@ -368,6 +376,7 @@ mod tests {
             prompt: "",
             schema: "{}",
             timeout: Duration::from_secs(10),
+            config: Some("name: x"),
         };
         assert!(launch(&job, Path::new("/n"), Path::new("/s")).is_err());
         std::fs::create_dir(dir.path().join(".git")).unwrap();

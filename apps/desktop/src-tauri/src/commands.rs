@@ -487,6 +487,7 @@ pub async fn agent_launch(
     prompt: String,
     schema: String,
     timeout_secs: u64,
+    config: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<crate::launch::Launched> {
     use tauri::Manager;
@@ -509,6 +510,7 @@ pub async fn agent_launch(
             prompt: &prompt,
             schema: &schema,
             timeout,
+            config: config.as_deref(),
         };
         let result = crate::launch::launch(&job, &node, &server);
         if let Some(dir) = log_dir {

@@ -31,6 +31,8 @@ export interface LaunchJob {
     files: ReadonlyMap<string, string>;
     /** Секунды; Rust ограничивает 10…900. */
     timeout?: number;
+    /** Конфиг агента вместо `agents/<имя>.yml` — пробный запуск (P-36). */
+    config?: string;
 }
 
 /** Черновик агента: итог, новые тексты файлов, журнал. Рабочая копия не тронута. */
@@ -74,6 +76,7 @@ export class TauriLauncher implements AgentLauncher {
                 prompt: job.prompt,
                 schema: JSON.stringify(LAUNCH_SCHEMA),
                 timeoutSecs: job.timeout ?? 600,
+                config: job.config ?? null,
             });
         } catch (error) {
             throw new Error(rustMessage(error));
@@ -214,8 +217,14 @@ export class DemoLauncher implements AgentLauncher {
                 journal,
             }),
         );
-        const id = job.target.kind === 'task' ? job.target.id : '';
-        const date = (job.target.kind === 'workspace' && job.target.date) || '';
+        const target = job.target;
+        const id =
+            target.kind === 'task'
+                ? target.id
+                : target.kind === 'trial'
+                  ? (target.tasks[0]?.id ?? '')
+                  : '';
+        const date = (target.kind !== 'task' && target.date) || '';
         let tags: string[] = [];
         const done: string[] = [];
         // Номера созданных черновиков — для ссылок `{draft:N}` в следующих вызовах.

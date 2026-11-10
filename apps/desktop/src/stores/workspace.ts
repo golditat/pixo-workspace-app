@@ -113,6 +113,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ai.value = workspaceAi(yml);
         aiIgnore.value = next ? await next.read('.aiignore') : null;
         const configs = await loadAgentFiles(next);
+        agentFiles.value = configs;
         agents.value = workspaceAgents(configs, yml);
         agentNames.value = agentLabels(configs);
         if (selected.value) await loadHistory(selected.value);
@@ -149,6 +150,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
     /** Включённые агенты пространства (`agents/*.yml`) — для запуска из приложения (P-33). */
     const agents = shallowRef<WorkspaceAgent[]>([]);
+    /** Тексты всех `agents/*.yml`, включая выключенных и битых, — экран настройки агента (P-36). */
+    const agentFiles = shallowRef<Map<string, string>>(new Map());
 
     async function loadAgentFiles(source: WorkspacePort | null): Promise<Map<string, string>> {
         if (!source) return new Map();
@@ -453,6 +456,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         ai,
         aiIgnore,
         agents,
+        agentFiles,
         texts,
         graph,
         lastRewrite,

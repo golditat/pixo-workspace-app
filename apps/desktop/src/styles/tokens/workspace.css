@@ -73,6 +73,11 @@
     --proposals-side: 320px;
     --proposals-side-max: 360px;
 
+    /* Экран 8 «Настройка агента»: правая колонка шире — YAML и пробный запуск */
+    --agent-side-max: 440px;
+    --agent-path-input: 200px;
+    --agent-field-min: 240px;
+
     /* Движение — по ДС: 150–200 мс ease-out, модалка 240 мс */
     --motion-fast: 150ms ease-out;
     --motion-modal: 240ms ease-out;

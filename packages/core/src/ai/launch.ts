@@ -67,12 +67,24 @@ export const LAUNCH_SCHEMA = {
 /** Где запущен агент. */
 export type LaunchTarget =
     | { kind: 'task'; id: string; title: string; path: string }
-    | { kind: 'workspace'; date?: string };
+    | { kind: 'workspace'; date?: string }
+    /** Пробный запуск с экрана настройки (P-36): ничего не сохраняется. */
+    | { kind: 'trial'; tasks: { id: string; title: string }[]; date?: string };
 
 export function launchEvent(target: LaunchTarget): string {
     if (target.kind === 'task')
         return `Человек запустил тебя вручную на задаче ${target.id} «${target.title}» (${target.path}). Начни с read_task ${target.id}.`;
     const today = target.date ? ` Сегодня ${target.date} (дата по Москве).` : '';
+    if (target.kind === 'trial') {
+        const list = target.tasks.map((t) => `${t.id} «${t.title}»`).join(', ');
+        return [
+            'Это пробный запуск: человек настраивает тебя и смотрит, что ты сделаешь; ничего не сохранится.',
+            list
+                ? `Отработай на последних задачах так, как если бы тебя запустили на каждой: ${list}.`
+                : 'Задач в пространстве нет — отработай на всём пространстве.',
+            `Если ты работаешь на всём пространстве (сводки), сделай свою обычную работу.${today}`,
+        ].join(' ');
+    }
     return `Человек запустил тебя вручную на всём пространстве.${today}`;
 }
 
