@@ -38,15 +38,22 @@ export function workspaceAgents(
     return agents.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-/** Агенты для карточки задачи: подписанные на события задач или с ручным запуском. */
+/**
+ * Агенты для карточки задачи: ручной запуск, события задач и события кодовых репозиториев —
+ * ветка, PR и merge относятся к задаче по её номеру (агент статусов, P-34).
+ */
 export function agentsForTask(agents: readonly WorkspaceAgent[]): WorkspaceAgent[] {
     return agents.filter((agent) =>
-        agent.config.triggers.some(
-            (t) =>
-                ('manual' in t && t.manual) ||
-                ('on' in t && (t.on === 'task.created' || t.on === 'task.changed')),
-        ),
+        agent.config.triggers.some((t) => ('manual' in t && t.manual) || 'on' in t),
     );
+}
+
+/**
+ * Агенты для запуска на всём пространстве (кнопка на доске): с расписанием. `schedule` по
+ * решению 09.11 только показывает кнопку — сами по расписанию агенты не запускаются.
+ */
+export function agentsForWorkspace(agents: readonly WorkspaceAgent[]): WorkspaceAgent[] {
+    return agents.filter((agent) => agent.config.triggers.some((t) => 'schedule' in t));
 }
 
 /** Ответ агента в конце запуска: что сделано. */
@@ -59,12 +66,19 @@ export const LAUNCH_SCHEMA = {
 
 /** Где запущен агент. */
 export type LaunchTarget =
-    { kind: 'task'; id: string; title: string; path: string } | { kind: 'workspace' };
+    | { kind: 'task'; id: string; title: string; path: string }
+    | { kind: 'workspace'; date?: string };
 
 export function launchEvent(target: LaunchTarget): string {
-    return target.kind === 'task'
-        ? `Человек запустил тебя вручную на задаче ${target.id} «${target.title}» (${target.path}). Начни с read_task ${target.id}.`
-        : 'Человек запустил тебя вручную на всём пространстве.';
+    if (target.kind === 'task')
+        return `Человек запустил тебя вручную на задаче ${target.id} «${target.title}» (${target.path}). Начни с read_task ${target.id}.`;
+    const today = target.date ? ` Сегодня ${target.date} (дата по Москве).` : '';
+    return `Человек запустил тебя вручную на всём пространстве.${today}`;
+}
+
+/** Дата `YYYY-MM-DD` по Москве — для сводок (ТЗ: «будни 9:00 по Москве»). */
+export function moscowDate(now: number = Date.now()): string {
+    return new Date(now + 3 * 3600_000).toISOString().slice(0, 10);
 }
 
 /**

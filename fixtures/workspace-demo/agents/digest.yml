@@ -1,7 +1,8 @@
+# Встроенный агент (ТЗ, «Встроенные агенты»). Запускает человек кнопкой «Агенты» на доске —
+# расписание показывает, когда сводку ждут (будни 9:00 по Москве), само по себе ничего не запускает.
 name: Агент сводок
-enabled: false
+enabled: true
 instructions: agents/digest.md
-model: claude-sonnet-5-5
 triggers:
   - schedule: "0 6 * * 1-5"     # будни 9:00 по Москве
 access:
@@ -13,6 +14,4 @@ policy:
   doc.edit: auto
   "*": deny
 limits:
-  monthly_rub: 1500
   max_changes_per_run: 5
-  max_runs_per_day: 2

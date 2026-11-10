@@ -283,7 +283,7 @@ describe('номера задач и офлайн-черновики (P-09)', ()
         expect(read(a, 'docs/payouts/sbp-spec.md')).toContain('см. [[TASK-0164]]');
         expect(read(a, 'tasks/TASK-0142.md')).toContain('Повторы — [[TASK-0164|задача]].');
         // git grep без совпадений завершается с ошибкой — значит, ссылок на черновик не осталось.
-        expect(() => a.git('grep', '-q', 'draft:')).toThrow();
+        expect(() => a.git('grep', '-q', '-F', '[[draft:')).toThrow();
     });
 
     it('без сети черновик остаётся черновиком', async () => {

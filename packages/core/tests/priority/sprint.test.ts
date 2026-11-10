@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildQueue, type SprintCandidate,sprintCapacity, sprintCut } from '../../src';
+import { buildQueue, type SprintCandidate, sprintCapacity, sprintCut } from '../../src';
 
 const c = (id: string, estimate: number | null, blockedBy: string[] = []): SprintCandidate => ({
     id,

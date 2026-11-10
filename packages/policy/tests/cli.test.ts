@@ -364,7 +364,11 @@ describe('CLI pixo-policy', () => {
     it('правила — из main, даже если MR меняет конфиг агента', async () => {
         const r = repo();
         const base = r.git('rev-parse', 'HEAD').trim();
-        r.change('agents/triage.yml', 'task.update.status: deny', 'task.update.status: auto');
+        r.change(
+            'agents/triage.yml',
+            'comment.create: auto',
+            'comment.create: auto\n  task.update.status: auto',
+        );
         botCommit(r, 'triage: себе статусы\n\nAgent: triage');
         r.change('tasks/TASK-0147.md', 'status: todo', 'status: done');
         const head = botCommit(r, 'triage: статус\n\nAgent: triage');

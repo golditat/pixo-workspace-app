@@ -173,6 +173,7 @@ describe('workspace-mcp: негативные тесты из ТЗ', () => {
         expect(tools.map((t) => t.name).sort()).toEqual([
             'comment',
             'find_duplicates',
+            'list_tasks',
             'read_doc',
             'read_task',
             'search',
@@ -197,6 +198,27 @@ describe('workspace-mcp: инструменты', () => {
         const doc = await call('read_doc', { path: './docs\\payouts\\sbp-spec.md' });
         expect(doc.structuredContent?.path).toBe('docs/payouts/sbp-spec.md');
         expect(String(doc.structuredContent?.text)).toContain('СБП');
+        // Ссылка из текста — как её разрешает приложение.
+        for (const link of ['sbp-spec', '[[payouts/sbp-spec#Поток выплаты|поток]]'])
+            expect((await call('read_doc', { path: link })).structuredContent?.path).toBe(
+                'docs/payouts/sbp-spec.md',
+            );
+    });
+
+    it('read_task с комментариями — только если comments/ можно читать', async () => {
+        const { call } = await connect(triage);
+        const task = await call('read_task', { id: 'TASK-0144' });
+        expect(task.structuredContent?.comments).toEqual([
+            expect.objectContaining({
+                author: 'ivan-petrov',
+                created: '2026-10-30T09:10:00Z',
+                text: expect.stringContaining('@margarita-p посмотри') as unknown,
+            }),
+        ]);
+        const other = await connect({ kind: 'agent', name: 'decomposition' });
+        expect(
+            (await other.call('read_task', { id: 'TASK-0144' })).structuredContent?.comments,
+        ).toEqual([]);
     });
 
     it('update_task: auto и review по полям, журнал с why, updated', async () => {
@@ -338,6 +360,98 @@ describe('workspace-mcp: инструменты', () => {
         expect(
             await error('create_task', { title: 'Плохой тип', type: 'эпос', why: 'x' }),
         ).toContain('не проходит схему');
+    });
+
+    it('декомпозиция: подзадачи зависят друг от друга через draft:<ulid>', async () => {
+        const { call, fs } = await connect({ kind: 'agent', name: 'decomposition' });
+        const first = await call('create_task', {
+            title: 'Схема лимитов выплат',
+            type: 'feature',
+            fields: { parent: 'TASK-0142', estimate: 2 },
+            why: 'Первая часть TASK-0142.',
+        });
+        const id = String(first.structuredContent?.id);
+        expect(id).toMatch(/^draft:[0-9A-Z]{26}$/);
+        const second = await call('create_task', {
+            title: 'Проверка лимита при выплате',
+            type: 'feature',
+            fields: { parent: 'TASK-0142', estimate: 3, blocked_by: ['TASK-0139', id] },
+            why: 'Вторая часть: нужна схема лимитов.',
+        });
+        expect(second.isError).toBeFalsy();
+        const path = String(second.structuredContent?.path);
+        expect(readFrontmatter(fs.read(path)!)?.data.blocked_by).toEqual(['TASK-0139', id]);
+        // У задачи с номером ссылка на черновик — мимо схемы.
+        expect(
+            (
+                await call('update_task', {
+                    id: 'TASK-0142',
+                    fields: { blocked_by: ['TASK-0139', id] },
+                    why: 'x',
+                })
+            ).isError,
+        ).toBe(true);
+    });
+
+    it('статусы: закрыть задачу, которую ждут, — ревью; остальные — сам', async () => {
+        const { call, journal } = await connect({ kind: 'agent', name: 'statuses' });
+        const waited = await call('update_task', {
+            id: 'TASK-0139',
+            fields: { status: 'done' },
+            why: 'Критерии выполнены.',
+        });
+        expect(waited.structuredContent).toMatchObject({
+            decisions: [
+                {
+                    action: 'task.update.status',
+                    decision: 'review',
+                    reason: 'задачу ждут TASK-0142: закрытие — на ревью',
+                },
+            ],
+        });
+        const free = await call('update_task', {
+            id: 'TASK-0147',
+            fields: { status: 'in-review' },
+            why: 'Открыт PR.',
+        });
+        expect(free.structuredContent).toMatchObject({
+            decisions: [{ action: 'task.update.status', decision: 'auto' }],
+        });
+        expect(journal.entries.map((e) => e.decision)).toEqual(['review', 'auto']);
+    });
+
+    it('сводки: edit_doc создаёт документ дня (doc.create)', async () => {
+        const { call, fs, error } = await connect({ kind: 'agent', name: 'digest' });
+        const created = await call('edit_doc', {
+            path: 'docs/daily/2026-11-10.md',
+            title: 'Сводка за 10 ноября',
+            section: 'Сделано',
+            content: '- [[TASK-0159]] закрыта.',
+            why: 'Сводка за день.',
+        });
+        expect(created.structuredContent).toMatchObject({
+            decisions: [{ action: 'doc.create', decision: 'auto' }],
+        });
+        expect(fs.read('docs/daily/2026-11-10.md')).toBe(
+            '---\ntitle: Сводка за 10 ноября\n---\n# Сводка за 10 ноября\n\n## Сделано\n\n- [[TASK-0159]] закрыта.\n',
+        );
+        const appended = await call('edit_doc', {
+            path: 'docs/daily/2026-11-10.md',
+            section: 'Зависли',
+            content: 'Нет.',
+            why: 'Зависших нет.',
+        });
+        expect(appended.structuredContent).toMatchObject({
+            decisions: [{ action: 'doc.edit', decision: 'auto' }],
+        });
+        expect(
+            await error('edit_doc', {
+                path: 'docs/payouts/new.md',
+                section: 'x',
+                content: 'y',
+                why: 'x',
+            }),
+        ).toContain('вне access.write');
     });
 
     it('лимит изменений за запуск', async () => {
@@ -527,7 +641,12 @@ describe('workspace-mcp: агент, запущенный человеком (P-
 
 describe('workspace-mcp: запуск', () => {
     it('нет конфига, выключен, плохое имя', () => {
-        const options = { fs: new MemoryFs(demo()), journal: new MemoryJournal() };
+        const files = demo();
+        files.set(
+            'agents/digest.yml',
+            files.get('agents/digest.yml')!.replace('enabled: true', 'enabled: false'),
+        );
+        const options = { fs: new MemoryFs(files), journal: new MemoryJournal() };
         expect(() =>
             createWorkspaceServer({ ...options, actor: { kind: 'agent', name: 'нет' } }),
         ).toThrow('Недопустимое имя агента');

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { type Board, type BoardCard as Card, type BoardFilter, dayMonth } from '@pixo/core';
-import { CalendarPlus, FileUp, Plus } from 'lucide-vue-next';
+import { Bot, CalendarPlus, FileUp, Plus } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
-import { PxButton, PxChip, PxInput, PxModal, PxSegmented } from '../ui';
+import { PxButton, PxChip, PxInput, PxModal, PxPopover, PxSegmented, PxSpinner } from '../ui';
 import BoardCard from './BoardCard.vue';
 
 // Доска (экран 2): колонки — статусы без бэклога; перетаскивание меняет статус, запрещённый
@@ -14,6 +14,8 @@ const {
     targets,
     scoreLabel,
     canPlan = false,
+    agents = [],
+    agentRunning = null,
 } = defineProps<{
     board: Board;
     epics: { id: string; label: string }[];
@@ -21,6 +23,9 @@ const {
     scoreLabel: string;
     // Создавать спринты — lead и выше.
     canPlan?: boolean;
+    // Агенты для запуска на всём пространстве (с расписанием, P-34) и тот, что сейчас работает.
+    agents?: readonly { name: string; label: string }[];
+    agentRunning?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -30,6 +35,7 @@ const emit = defineEmits<{
     import: [];
     sprint: [id: string];
     newSprint: [];
+    agent: [name: string];
 }>();
 
 const scope = defineModel<'board' | 'list' | 'mine'>('scope', { required: true });
@@ -173,6 +179,42 @@ function submitCreate(): void {
                 </span>
             </div>
             <div class="board__actions">
+                <span
+                    v-if="agentRunning"
+                    class="board__agent-running"
+                    role="status"
+                >
+                    <PxSpinner />
+                    {{ agentRunning }} работает…
+                </span>
+                <PxPopover
+                    v-else-if="agents.length > 0"
+                    label="Запустить агента"
+                    align="end"
+                >
+                    <template #icon>
+                        <Bot
+                            :size="16"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    <template #default="{ close }">
+                        <span class="board__menu-title">На всём пространстве</span>
+                        <button
+                            v-for="agent in agents"
+                            :key="agent.name"
+                            type="button"
+                            class="board__menu-item"
+                            @click="
+                                emit('agent', agent.name);
+                                close();
+                            "
+                        >
+                            {{ agent.label }}
+                        </button>
+                    </template>
+                </PxPopover>
                 <PxButton
                     v-if="canPlan"
                     variant="secondary"
@@ -399,6 +441,41 @@ function submitCreate(): void {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-12);
+}
+
+.board__agent-running {
+    display: inline-flex;
+    gap: var(--space-8);
+    align-items: center;
+    font: var(--text-small);
+    color: var(--text-2);
+}
+
+.board__menu-title {
+    padding: var(--space-4) var(--space-10);
+    font: var(--text-overline);
+    color: var(--text-muted);
+    letter-spacing: var(--tracking-overline);
+    text-transform: uppercase;
+}
+
+.board__menu-item {
+    display: flex;
+    align-items: center;
+    min-height: var(--control-sm);
+    padding: var(--space-6) var(--space-10);
+    font: var(--text-small);
+    color: var(--text-strong);
+    text-align: left;
+    cursor: pointer;
+    background: none;
+    border: 0;
+    border-radius: var(--radius-8);
+}
+
+.board__menu-item:hover,
+.board__menu-item:focus-visible {
+    background: var(--surface-subtle);
 }
 
 .board__heading {

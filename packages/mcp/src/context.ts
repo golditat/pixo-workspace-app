@@ -2,7 +2,10 @@ import {
     type Agent,
     agentSchema,
     aiIgnoreDeny,
+    draftUlid,
+    isTaskPath,
     parseYaml,
+    readFrontmatter,
     type StatusInfo,
     workspacePrioritization,
     workspaceSchema,
@@ -162,6 +165,45 @@ export class WorkspaceContext {
         return this.fs.list().filter((path) => this.readProblem(path) === null);
     }
 
+    /**
+     * Открытые задачи, которые ждут эту (`blocked_by` с её номером или `draft:<ulid>`).
+     * По рабочей копии с черновиком запуска.
+     */
+    waitingFor(path: string, text: string): string[] {
+        const ulid = draftUlid(path);
+        const self = ulid ? `draft:${ulid}` : readFrontmatter(text)?.data.id;
+        if (typeof self !== 'string' || !self) return [];
+        const finals = new Set(this.statuses.filter((s) => s.final).map((s) => s.id));
+        const waiting: string[] = [];
+        for (const other of this.fs.list()) {
+            if (other === path || !isTaskPath(other)) continue;
+            const data = readFrontmatter(this.fs.read(other) ?? '')?.data;
+            if (!data || finals.has(String(data.status)) || data.duplicate_of) continue;
+            if (Array.isArray(data.blocked_by) && data.blocked_by.includes(self))
+                waiting.push(typeof data.id === 'string' ? data.id : other);
+        }
+        return waiting.sort();
+    }
+
+    /**
+     * Встроенное правило (ТЗ, «Встроенные агенты»): перевод в закрытый статус задачи, которую
+     * кто-то ждёт, — только ревью, даже если политика агента разрешает статус сам.
+     */
+    private closingBlocker(
+        action: Action,
+        decided: { decision: Decision; reason: string },
+    ): { decision: Decision; reason: string } {
+        if (action.name !== 'task.update.status' || decided.decision !== 'auto') return decided;
+        const status = readFrontmatter(action.after ?? '')?.data.status;
+        if (!this.statuses.some((s) => s.final && s.id === status)) return decided;
+        const waiting = this.waitingFor(action.path, action.after ?? '');
+        if (waiting.length === 0) return decided;
+        return {
+            decision: 'review',
+            reason: `задачу ждут ${waiting.join(', ')}: закрытие — на ревью`,
+        };
+    }
+
     private decide(
         path: string,
         before: string | null,
@@ -182,7 +224,7 @@ export class WorkspaceContext {
         if (!this.rules) return person;
         const rules = this.rules;
         return actions.map((action) => {
-            const agent = agentDecision(action, rules);
+            const agent = this.closingBlocker(action, agentDecision(action, rules));
             // Агент, запущенный человеком: решение человека по тому же действию, если строже.
             // Комментарий агента подписан `agent:<имя>`, поэтому для человека важна только роль:
             // комментировать может любой участник.

@@ -3,7 +3,7 @@ import type { QueueTask } from '../priority/queue';
 import { type Prioritization, priorityScore } from '../priority/score';
 import type { ViewColumn } from '../schema/view';
 import { isTaskPath } from './board';
-import { taskLabel } from './numbering';
+import { queueKey, taskLabel } from './numbering';
 import { type StatusInfo, statusInfo } from './status';
 
 /** Задача строкой списка: поля frontmatter, балл и закрытость статуса. */
@@ -56,7 +56,8 @@ export function backlogTasks(rows: readonly TaskRow[]): QueueTask[] {
             id: row.id ?? row.path,
             score: row.score,
             pin: row.pin,
-            blockedBy: row.blockedBy,
+            // Черновик в очереди — по пути, поэтому и ссылка `draft:<ulid>` на него — путь.
+            blockedBy: row.blockedBy.map(queueKey),
             estimate: row.estimate,
         }));
 }

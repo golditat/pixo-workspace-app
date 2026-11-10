@@ -31,6 +31,23 @@ describe('задача: форма', () => {
         ).toBe(true);
     });
 
+    it('черновик ссылается на другие черновики через draft:<ulid> (P-34)', () => {
+        const ref = 'draft:01JBV4Q8R6KX2M9T3W5Y7Z0A1C';
+        const draft = withFields(task, {
+            id: null,
+            parent: 'TASK-0100',
+            blocked_by: ['TASK-0139', ref],
+            related: [ref],
+        });
+        expect(wsTask.safeParse(draft).success).toBe(true);
+        const numbered = wsTask.safeParse(withFields(draft, { id: 'TASK-0200' }));
+        expect(numbered.success).toBe(false);
+        expect(messages(numbered).join(' ')).toContain('только в черновике');
+        expect(wsTask.safeParse(withFields(draft, { blocked_by: ['draft:нет'] })).success).toBe(
+            false,
+        );
+    });
+
     it('сохраняет неизвестные поля', () => {
         const result = taskSchema.safeParse(withFields(task, { story: 'ПРОД-1' }));
         expect(result.success && result.data.story).toBe('ПРОД-1');

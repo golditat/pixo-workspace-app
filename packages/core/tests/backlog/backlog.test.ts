@@ -112,6 +112,30 @@ describe('бэклог', () => {
         expect(noCapacity.sprint).toBeNull();
     });
 
+    it('черновик, заблокированный другим черновиком (draft:<ulid>), — после него', () => {
+        const a = '01JBV4Q8R6KX2M9T3W5Y7Z0A1C';
+        const b = '01JBV4Q8R6KX2M9T3W5Y7Z0A1D';
+        const draft = (ulid: string, extra: string) =>
+            [`tasks/_drafts/${ulid}.md`, task('null', extra)] as const;
+        const texts = new Map([
+            draft(a, 'estimate: 2\n'),
+            draft(
+                b,
+                `blocked_by: [draft:${a}]\nscore:\n  reach: 100\n  impact: 1\n  confidence: 1\n  effort: 1\n`,
+            ),
+        ]);
+        const backlog = buildBacklog(texts, {
+            statuses: DEFAULT_STATUSES,
+            config: prioritizationConfig(yml),
+            sprint: null,
+        });
+        expect(backlog.rows.map((r) => r.path)).toEqual([
+            `tasks/_drafts/${a}.md`,
+            `tasks/_drafts/${b}.md`,
+        ]);
+        expect(backlog.rows[0]?.raisedBy).toBe(`tasks/_drafts/${b}.md`);
+    });
+
     it('спринт для границы: активный, иначе ближайший запланированный', () => {
         const sprint = (id: string, status: string, extra = '') =>
             `---\nid: ${id}\nstart: ${id}\nend: ${id}\n${extra}status: ${status}\n---\n`;

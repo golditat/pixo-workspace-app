@@ -133,6 +133,62 @@ export const DEMO_REPLAYS: Record<string, ReplayCall[]> = {
             },
         },
     ],
+    statuses: [
+        { tool: 'read_task', args: { id: '{id}' } },
+        {
+            tool: 'update_task',
+            args: {
+                id: '{id}',
+                fields: { status: 'in-review' },
+                why: 'В комментариях задачи — ссылка на открытый PR, работа ждёт ревью.',
+            },
+        },
+        {
+            tool: 'comment',
+            args: {
+                target: '{id}',
+                text: 'Перевёл в «На ревью»: в обсуждении открыт PR. Вернуть статус — в карточке задачи.',
+                why: 'Объяснение перевода для исполнителя.',
+            },
+        },
+    ],
+    decomposition: [
+        { tool: 'read_task', args: { id: '{id}' } },
+        {
+            tool: 'create_task',
+            args: {
+                title: 'Схема данных и миграция',
+                type: 'feature',
+                fields: { parent: '{id}', estimate: 2 },
+                body: '## Критерии приёмки\n\n- Миграция проходит на копии продовой базы.\n',
+                why: 'Первый шаг: без схемы данных остальное не начать. Оценка — как у похожих миграций.',
+            },
+        },
+        {
+            tool: 'create_task',
+            args: {
+                title: 'Логика и интерфейс по спецификации',
+                type: 'feature',
+                fields: { parent: '{id}', estimate: 3, blocked_by: ['{draft:0}'] },
+                body: '## Критерии приёмки\n\n- Сценарии из спецификации проходят e2e.\n',
+                why: 'Основная работа; ждёт схему данных.',
+            },
+        },
+    ],
+    digest: [
+        { tool: 'list_tasks', args: { filter: 'status:in-progress' } },
+        {
+            tool: 'edit_doc',
+            args: {
+                path: 'docs/daily/{date}.md',
+                title: 'Сводка за {date}',
+                section: 'Сводка',
+                content:
+                    '**Сделано:** закрытых задач за вчера нет.\n\n**В работе:** [[TASK-0142]] ждёт [[TASK-0139]].\n\n**Зависли:** нет.\n\n> Для чата: спринт идёт по плану, в фокусе выплаты через СБП.',
+                why: 'Ежедневная сводка: что сделано, что в работе, что зависло.',
+            },
+        },
+    ],
 };
 
 /**
@@ -159,14 +215,18 @@ export class DemoLauncher implements AgentLauncher {
             }),
         );
         const id = job.target.kind === 'task' ? job.target.id : '';
+        const date = (job.target.kind === 'workspace' && job.target.date) || '';
         let tags: string[] = [];
         const done: string[] = [];
+        // Номера созданных черновиков — для ссылок `{draft:N}` в следующих вызовах.
+        const drafts: string[] = [];
         for (const call of DEMO_REPLAYS[job.agent.name] ?? [{ tool: 'read_task', args: { id } }]) {
             if (!job.agent.config.tools.includes(call.tool as never)) continue;
-            const args = JSON.parse(JSON.stringify(call.args).replaceAll('{id}', id)) as Record<
-                string,
-                unknown
-            >;
+            const json = JSON.stringify(call.args)
+                .replaceAll('{id}', id)
+                .replaceAll('{date}', date)
+                .replace(/\{draft:(\d+)\}/g, (_m, n: string) => drafts[Number(n)] ?? '');
+            const args = JSON.parse(json) as Record<string, unknown>;
             const fields = args.fields as Record<string, unknown> | undefined;
             if (fields && Array.isArray(fields.tags)) {
                 const wanted = (fields.tags as unknown[]).filter(
@@ -177,7 +237,10 @@ export class DemoLauncher implements AgentLauncher {
             try {
                 const result = (await callTool(tools, call.tool, args)) as {
                     frontmatter?: { tags?: unknown };
+                    id?: unknown;
                 };
+                if (call.tool === 'create_task' && typeof result.id === 'string')
+                    drafts.push(result.id);
                 if (call.tool === 'read_task' && Array.isArray(result.frontmatter?.tags))
                     tags = result.frontmatter.tags.filter(
                         (t): t is string => typeof t === 'string',
@@ -206,6 +269,8 @@ function callTool(tools: WorkspaceTools, name: string, args: Record<string, unkn
             return tools.readTask(input);
         case 'read_doc':
             return tools.readDoc(input);
+        case 'list_tasks':
+            return tools.listTasks(input);
         case 'update_task':
             return tools.updateTask(input);
         case 'create_task':

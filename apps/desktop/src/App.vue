@@ -5,6 +5,7 @@ import {
     formulaText,
     type Framework,
     frameworkLabel,
+    moscowDate,
     plural,
     type Role,
     type SlashCommand,
@@ -76,6 +77,14 @@ async function launchOnTask(name: string): Promise<void> {
         title: task.card.title,
         path,
     });
+    if (error) sync.notify(error);
+}
+
+/** Запуск агента на всём пространстве с доски (P-34): сводки, разбор новых задач. */
+async function launchOnWorkspace(name: string): Promise<void> {
+    const agent = launch.forWorkspace.find((a) => a.name === name);
+    if (!agent) return;
+    const error = await launch.start(agent, { kind: 'workspace', date: moscowDate() });
     if (error) sync.notify(error);
 }
 
@@ -560,7 +569,10 @@ const syncTone = computed<SyncTone>(() => {
             :targets="board.targets"
             :score-label="`Балл приоритета ${frameworkLabel(board.prioritization)}`"
             :can-plan="sprints.canEdit"
+            :agents="launch.forWorkspace"
+            :agent-running="launch.running?.label ?? null"
             @sprint="openSprint"
+            @agent="launchOnWorkspace"
             @new-sprint="newSprintOpen = true"
             @move="board.move"
             @open="openFromBoard"

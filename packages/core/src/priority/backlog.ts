@@ -5,7 +5,7 @@ import { checkScoreValue } from '../schema/task';
 import { WORKSPACE_KEY_ORDER } from '../schema/workspace';
 import { isTaskPath } from '../tasks/board';
 import { setTaskFields } from '../tasks/bulk';
-import { taskLabel } from '../tasks/numbering';
+import { queueKey, taskLabel } from '../tasks/numbering';
 import type { StatusInfo } from '../tasks/status';
 import { cachedFormula } from './formula';
 import { buildQueue, type QueueWarning } from './queue';
@@ -367,7 +367,10 @@ export function buildBacklog(
             after: null,
             fit: null,
         });
-        blockers.set(key, Array.isArray(data.blocked_by) ? data.blocked_by.map(String) : []);
+        blockers.set(
+            key,
+            Array.isArray(data.blocked_by) ? data.blocked_by.map((b) => queueKey(String(b))) : [],
+        );
     }
 
     const queue = buildQueue(
