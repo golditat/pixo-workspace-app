@@ -1,5 +1,6 @@
 import {
     type AgentKind,
+    type CodeEvent,
     LAUNCH_SCHEMA,
     type LaunchTarget,
     parseAgentOutput,
@@ -33,6 +34,8 @@ export interface LaunchJob {
     timeout?: number;
     /** Конфиг агента вместо `agents/<имя>.yml` — пробный запуск (P-36). */
     config?: string;
+    /** События кодовых репозиториев для `git_events` (P-37). */
+    events?: readonly CodeEvent[];
 }
 
 /** Черновик агента: итог, новые тексты файлов, журнал. Рабочая копия не тронута. */
@@ -77,6 +80,7 @@ export class TauriLauncher implements AgentLauncher {
                 schema: JSON.stringify(LAUNCH_SCHEMA),
                 timeoutSecs: job.timeout ?? 600,
                 config: job.config ?? null,
+                events: job.events ? JSON.stringify(job.events) : null,
             });
         } catch (error) {
             throw new Error(rustMessage(error));
@@ -215,6 +219,7 @@ export class DemoLauncher implements AgentLauncher {
                 fs: new OverlayFs(new MemoryFs(new Map(job.files)), draft),
                 actor: { kind: 'agent', name: job.agent.name, login: job.login },
                 journal,
+                ...(job.events ? { events: job.events } : {}),
             }),
         );
         const target = job.target;

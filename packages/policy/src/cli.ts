@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { checkChanges } from './check';
 import { gitIn, rangeInput } from './git-range';
 import { checkMergeRequest, checkPushToMain, type GitlabEnv } from './gitlab';
+import { notifyPush } from './messenger';
 import { formatReport } from './report';
 
 const USAGE = `pixo-policy — policy-check репозитория данных Pixo Workspace
@@ -15,6 +16,9 @@ const USAGE = `pixo-policy — policy-check репозитория данных 
       В MR-пайплайне GitLab: комментарий с таблицей, метка needs-review, закрытие при запрете.
   pixo-policy gitlab-push
       На push в main: при нарушении — MR с откатом и упоминанием админов.
+  pixo-policy messenger-push
+      На push в main: события (назначение, упоминание, статус в активном спринте) — в чат
+      команды Telegram (integrations.messenger, переменная TELEGRAM_BOT_TOKEN).
 
 Переменные GitLab: CI_*, GITLAB_USER_LOGIN и PIXO_BOT_TOKEN (токен бота: api, write_repository).`;
 
@@ -54,6 +58,7 @@ export async function main(
         const ctx = { git, env, log: io.log, fetch: io.fetch ?? fetch };
         if (command === 'gitlab-mr') return (await checkMergeRequest(ctx)).exitCode;
         if (command === 'gitlab-push') return (await checkPushToMain(ctx)).exitCode;
+        if (command === 'messenger-push') return await notifyPush(ctx);
         io.log(USAGE);
         return command === undefined || command === '--help' ? 0 : 2;
     } catch (error) {

@@ -1,4 +1,5 @@
 import {
+    codeForTask,
     commentDir,
     createComment,
     createDraftTask,
@@ -314,13 +315,25 @@ export class WorkspaceTools {
         return { tasks: tasks.slice(0, Math.min(input.limit ?? 5, 10)) };
     }
 
-    /** `git_events`: события кодовых репозиториев появятся с интеграцией (P-37). */
+    /**
+     * `git_events`: ветки, MR и коммиты задачи из кодовых репозиториев (P-37) — те, что приложение
+     * загрузило к запуску. Репозитории не подключены — пустой список с пояснением.
+     */
     gitEvents(input: { id: string }) {
-        return {
-            id: input.id,
-            events: [] as unknown[],
-            note: 'Кодовые репозитории пока не подключены к workspace-mcp',
-        };
+        const id = input.id.trim();
+        const events = codeForTask(this.ctx.events, id).map((e) => ({
+            kind: e.kind,
+            repo: e.repo,
+            ref: e.ref,
+            title: e.title,
+            state: e.state,
+            author: e.author,
+            time: new Date(e.time).toISOString(),
+            url: e.url,
+        }));
+        return this.ctx.events.length === 0
+            ? { id, events, note: 'Кодовые репозитории не подключены или событий нет' }
+            : { id, events };
     }
 }
 

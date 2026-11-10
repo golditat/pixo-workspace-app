@@ -43,6 +43,7 @@ describe('шаблон пространства', () => {
             '.gitlab-ci.yml',
             '.gitlab/CODEOWNERS',
             '.gitlab/merge_request_templates/Default.md',
+            '.gitlab/messenger.gitlab-ci.yml',
             '.gitlab/policy-check.gitlab-ci.yml',
             '.pixo/prompts/ask.md',
             '.pixo/prompts/estimate.md',
@@ -96,7 +97,10 @@ describe('шаблон пространства', () => {
             ),
         );
         const ci = parse(files.get('.gitlab-ci.yml') ?? '') as { include: { local: string }[] };
-        expect(ci.include.map((i) => i.local)).toEqual(['.gitlab/policy-check.gitlab-ci.yml']);
+        expect(ci.include.map((i) => i.local)).toEqual([
+            '.gitlab/policy-check.gitlab-ci.yml',
+            '.gitlab/messenger.gitlab-ci.yml',
+        ]);
         expect(renderWorkspace({ ...OPTIONS, sprintDays: 7 }).get('workspace.yml')).toContain(
             'length_days: 7',
         );

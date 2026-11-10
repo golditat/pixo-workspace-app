@@ -2,6 +2,7 @@
 import {
     type AppNotification,
     type BulkAction,
+    codeChip,
     formulaText,
     type Framework,
     frameworkLabel,
@@ -45,6 +46,7 @@ import { useAgentConfigStore } from './stores/agent-config';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
+import { useCodeStore } from './stores/code';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { type LaunchOutcome, useLaunchStore } from './stores/launch';
 import { useListStore } from './stores/list';
@@ -80,6 +82,27 @@ async function saveAgent(): Promise<void> {
     if (error) sync.notify(error);
     else if (agentConfig.saved)
         sync.notify(`MR !${agentConfig.saved.number} открыт: агент — на утверждении`);
+}
+
+// Кодовые репозитории (P-37): события раз в 5 минут, правило статусов для моих задач.
+const code = useCodeStore();
+watch(
+    () => workspace.port,
+    (port) => {
+        if (port) code.start((text) => sync.notify(text));
+        else code.stop();
+    },
+    { immediate: true },
+);
+
+/** «Создать ветку»: команда — в буфер обмена. */
+async function copyBranch(command: string): Promise<void> {
+    try {
+        await navigator.clipboard.writeText(command);
+        sync.notify(`Скопировано: ${command}`);
+    } catch {
+        sync.notify(`Выполните в репозитории: ${command}`);
+    }
 }
 
 /** Итог запуска агента — уведомлением; предложения ждут в разделе «Агенты» (P-35). */
@@ -636,6 +659,7 @@ const syncTone = computed<SyncTone>(() => {
             :score-label="`Балл приоритета ${frameworkLabel(board.prioritization)}`"
             :can-plan="sprints.canEdit"
             :agents="launch.forWorkspace"
+            :mr-of="(id: string | null) => codeChip(code.forTask(id))?.text ?? null"
             :agent-running="launch.running?.label ?? null"
             @sprint="openSprint"
             @agent="launchOnWorkspace"
@@ -760,6 +784,8 @@ const syncTone = computed<SyncTone>(() => {
             :back="section === 'board' ? 'Доска' : section === 'backlog' ? 'Бэклог' : null"
             :agents="launch.forTask"
             :agent-running="launch.running?.label ?? null"
+            :code="task.code"
+            @branch="copyBranch"
             @status="task.setStatus"
             @toggle="task.toggle"
             @comment="task.comment"

@@ -529,3 +529,66 @@ describe('шаблон GitLab CI', () => {
         );
     });
 });
+
+describe('messenger-push (P-37)', () => {
+    it('события push в main — одним сообщением в чат; без токена и чата — пропуск', async () => {
+        const r = repo();
+        const base = r.git('rev-parse', 'HEAD').trim();
+        r.change('tasks/TASK-0147.md', 'status: todo', 'status: in-progress');
+        r.change('tasks/TASK-0147.md', 'assignee: alexey-k', 'assignee: maria-smirnova');
+        r.change(
+            'workspace.yml',
+            'messenger: { kind: telegram, chat: "[ID ЧАТА]" }',
+            'messenger: { kind: telegram, chat: "-100500" }',
+        );
+        const head = r.commit('task(TASK-0147): в работу');
+        const sent: { url: string; body: Record<string, unknown> }[] = [];
+        const lines: string[] = [];
+        const env = {
+            CI_COMMIT_BEFORE_SHA: base,
+            CI_COMMIT_SHA: head,
+            CI_PROJECT_URL: 'https://gitlab.example/pixo/data',
+            GITLAB_USER_LOGIN: 'ivan-petrov',
+            TELEGRAM_BOT_TOKEN: 'tg-secret',
+            TELEGRAM_API_URL: 'https://tg.example',
+        };
+        const post = (url: string, init: { body?: string }) => {
+            sent.push({ url, body: JSON.parse(init.body ?? '{}') as Record<string, unknown> });
+            return Promise.resolve({
+                ok: true,
+                status: 200,
+                json: () => Promise.resolve({}),
+                text: () => Promise.resolve(''),
+            });
+        };
+        const io = { log: (l: string) => lines.push(l), fetch: post as never, cwd: r.work };
+        expect(await main(['messenger-push'], env, io)).toBe(0);
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.url).toBe('https://tg.example/bottg-secret/sendMessage');
+        expect(sent[0]?.body.chat_id).toBe('-100500');
+        const text = String(sent[0]?.body.text);
+        expect(text).toContain('изменения в main');
+        expect(text).toContain('исполнитель — @maria-smirnova (ivan-petrov)');
+        expect(text).toContain('К работе → В работе');
+        expect(text).toContain(`https://gitlab.example/pixo/data/-/commit/${head}`);
+        expect(lines.join('\n')).not.toContain('tg-secret');
+
+        sent.length = 0;
+        const { TELEGRAM_BOT_TOKEN: _t, ...noToken } = env;
+        expect(await main(['messenger-push'], noToken, io)).toBe(0);
+        expect(
+            await main(['messenger-push'], { ...env, CI_COMMIT_BEFORE_SHA: '0'.repeat(40) }, io),
+        ).toBe(0);
+        expect(sent).toEqual([]);
+
+        const failing = () =>
+            Promise.resolve({
+                ok: false,
+                status: 400,
+                json: () => Promise.resolve({}),
+                text: () => Promise.resolve('chat not found'),
+            });
+        expect(await main(['messenger-push'], env, { ...io, fetch: failing as never })).toBe(1);
+        expect(lines.at(-1)).toBe('messenger: Telegram ответил 400: chat not found');
+    });
+});

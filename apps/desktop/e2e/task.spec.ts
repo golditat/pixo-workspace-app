@@ -99,8 +99,12 @@ test('лента: комментарии людей и агента, измен�
     await expect(agent.locator('.task-view__bubble--agent')).toContainText(
         'Перевёл задачу в «В работе»',
     );
+    // У ivan-petrov в ленте ещё и MR из кодового репозитория (P-37) — берём комментарий.
     await expect(
-        feed.locator('.task-view__event').filter({ hasText: 'ivan-petrov' }),
+        feed
+            .locator('.task-view__event')
+            .filter({ hasText: 'ivan-petrov' })
+            .filter({ has: page.locator('.task-view__bubble') }),
     ).toContainText('согласен, беру интервалы оттуда');
 });
 

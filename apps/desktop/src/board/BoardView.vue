@@ -16,6 +16,7 @@ const {
     canPlan = false,
     agents = [],
     agentRunning = null,
+    mrOf = () => null,
 } = defineProps<{
     board: Board;
     epics: { id: string; label: string }[];
@@ -26,6 +27,8 @@ const {
     // Агенты для запуска на всём пространстве (с расписанием, P-34) и тот, что сейчас работает.
     agents?: readonly { name: string; label: string }[];
     agentRunning?: string | null;
+    // Последний MR задачи (P-37) — значок на карточке.
+    mrOf?: (id: string | null) => string | null;
 }>();
 
 const emit = defineEmits<{
@@ -363,6 +366,7 @@ function submitCreate(): void {
                     <BoardCard
                         :card="card"
                         :score-label="scoreLabel"
+                        :mr="mrOf(card.label)"
                     />
                 </button>
                 <button

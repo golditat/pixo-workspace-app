@@ -2,6 +2,7 @@ import {
     type Agent,
     agentSchema,
     aiIgnoreDeny,
+    type CodeEvent,
     draftUlid,
     isTaskPath,
     parseYaml,
@@ -66,6 +67,8 @@ export interface ContextOptions {
     actor: Actor;
     journal: JournalSink;
     now?: () => number;
+    /** События кодовых репозиториев, которые передало приложение (P-37) — для `git_events`. */
+    events?: readonly CodeEvent[];
 }
 
 function iso(ms: number): string {
@@ -80,6 +83,7 @@ export class WorkspaceContext {
     readonly fs: WorkspaceFs;
     readonly actor: Actor;
     readonly now: () => number;
+    readonly events: readonly CodeEvent[];
     readonly agent: Agent | null;
     readonly statuses: StatusInfo[];
     readonly prioritization: ReturnType<typeof workspacePrioritization>;
@@ -98,6 +102,7 @@ export class WorkspaceContext {
         this.actor = options.actor;
         this.journal = options.journal;
         this.now = options.now ?? (() => Date.now());
+        this.events = options.events ?? [];
         const yml = this.fs.read('workspace.yml');
         this.statuses = workspaceStatuses(yml);
         this.prioritization = workspacePrioritization(yml);

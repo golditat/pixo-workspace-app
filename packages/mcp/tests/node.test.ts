@@ -61,6 +61,7 @@ describe('диск', () => {
             journal: '/w/../.pixo-run/journal.jsonl',
             draft: null,
             config: null,
+            events: null,
         });
         expect(
             parseArgs(['--root', '/w', '--as', 'ivan-petrov', '--journal', '/j.jsonl']).actor,

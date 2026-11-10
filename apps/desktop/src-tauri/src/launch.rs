@@ -49,6 +49,8 @@ pub struct Launch<'a> {
     pub timeout: Duration,
     /// Конфиг агента вместо `agents/<имя>.yml` — пробный запуск с экрана настройки (P-36).
     pub config: Option<&'a str>,
+    /// События кодовых репозиториев (JSON) для `git_events` workspace-mcp (P-37).
+    pub events: Option<&'a str>,
 }
 
 fn bad(message: impl Into<String>) -> Error {
@@ -223,6 +225,13 @@ pub fn launch(job: &Launch, node: &Path, server: &Path) -> Result<Launched> {
             server_args.push("--config".into());
             server_args.push(file.to_string_lossy().into_owned());
         }
+        if let Some(events) = job.events {
+            serde_json::from_str::<Value>(events).map_err(|_| bad("События кода — не JSON"))?;
+            let file = dir.join("events.json");
+            std::fs::write(&file, events).map_err(|e| bad(e.to_string()))?;
+            server_args.push("--events".into());
+            server_args.push(file.to_string_lossy().into_owned());
+        }
         let mcp = serde_json::json!({
             "mcpServers": { "pixo": { "command": node, "args": server_args } }
         });
@@ -377,6 +386,7 @@ mod tests {
             schema: "{}",
             timeout: Duration::from_secs(10),
             config: Some("name: x"),
+            events: Some("[]"),
         };
         assert!(launch(&job, Path::new("/n"), Path::new("/s")).is_err());
         std::fs::create_dir(dir.path().join(".git")).unwrap();

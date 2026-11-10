@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import type { CodeEvent } from '@pixo/core';
 
 import type { Actor } from './context';
 import { MemoryFs, type WorkspaceFs } from './fs';
@@ -17,6 +18,7 @@ import { createWorkspaceServer } from './server';
  *   pixo-workspace-mcp --root <папка> --agent <имя> --as <логин> --draft <папка>
  *       — агент, запущенный человеком из приложения: права — более строгое из двух, записи —
  *         в черновик (рабочая копия не меняется).
+ *   … --events <файл> — события кодовых репозиториев (JSON) для `git_events` (P-37).
  *   … --config <файл> — конфиг агента вместо `agents/<имя>.yml` (пробный запуск с экрана настройки,
  *       P-36: правила — из несохранённой формы).
  * Журнал по умолчанию — `<папка>/../.pixo-run/journal.jsonl` (вне рабочей копии).
@@ -27,6 +29,7 @@ export function parseArgs(argv: readonly string[]): {
     journal: string;
     draft: string | null;
     config: string | null;
+    events: string | null;
 } {
     const value = (flag: string) => {
         const i = argv.indexOf(flag);
@@ -45,6 +48,7 @@ export function parseArgs(argv: readonly string[]): {
         journal: value('--journal') ?? `${root}/../.pixo-run/journal.jsonl`,
         draft: value('--draft') ?? null,
         config: value('--config') ?? null,
+        events: value('--events') ?? null,
     };
 }
 
@@ -65,6 +69,9 @@ async function main(): Promise<void> {
         fs,
         actor: args.actor,
         journal: new FileJournal(args.journal),
+        ...(args.events
+            ? { events: JSON.parse(readFileSync(args.events, 'utf8')) as CodeEvent[] }
+            : {}),
     });
     await server.connect(new StdioServerTransport());
 }

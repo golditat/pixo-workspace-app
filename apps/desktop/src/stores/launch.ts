@@ -20,6 +20,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { createLauncher } from '../agent/launch';
 import { currentIdentity } from '../identity';
 import { useAgentStore } from './agent';
+import { useCodeStore } from './code';
 import { useWorkspaceStore } from './workspace';
 
 /** Конфиги, которые workspace-mcp читает при старте, — для демо в памяти. */
@@ -146,6 +147,7 @@ export const useLaunchStore = defineStore('launch', () => {
                 login: currentIdentity().login,
                 prompt,
                 files,
+                events: useCodeStore().events,
                 ...(trial ? { config: trial.config } : {}),
             });
             const changes: ProposalChange[] = [];
