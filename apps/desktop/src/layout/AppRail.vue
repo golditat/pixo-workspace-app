@@ -4,9 +4,16 @@ import { SlidersVertical } from 'lucide-vue-next';
 import { PxAvatar, PxIconButton } from '../ui';
 import { MAIN_SECTIONS, type SectionId } from './sections';
 
-const { userName } = defineProps<{
+const { userName, counts = {} } = defineProps<{
     userName: string;
+    // Счётчики на иконках разделов: сколько предложений агентов ждёт решения (P-35).
+    counts?: Partial<Record<SectionId, number>>;
 }>();
+
+function label(id: SectionId, text: string): string {
+    const n = counts[id] ?? 0;
+    return n > 0 ? `${text}, ждут решения: ${n}` : text;
+}
 
 const active = defineModel<SectionId>('active', { required: true });
 </script>
@@ -22,22 +29,33 @@ const active = defineModel<SectionId>('active', { required: true });
         >
             P
         </div>
-        <PxIconButton
+        <span
             v-for="section in MAIN_SECTIONS"
             :key="section.id"
-            size="md"
-            :label="section.label"
-            :active="active === section.id"
-            :aria-current="active === section.id ? 'page' : undefined"
-            @click="active = section.id"
+            class="app-rail__item"
         >
-            <component
-                :is="section.icon"
-                :size="22"
-                :stroke-width="2"
+            <PxIconButton
+                size="md"
+                :label="label(section.id, section.label)"
+                :active="active === section.id"
+                :aria-current="active === section.id ? 'page' : undefined"
+                @click="active = section.id"
+            >
+                <component
+                    :is="section.icon"
+                    :size="22"
+                    :stroke-width="2"
+                    aria-hidden="true"
+                />
+            </PxIconButton>
+            <span
+                v-if="(counts[section.id] ?? 0) > 0"
+                class="app-rail__count"
                 aria-hidden="true"
-            />
-        </PxIconButton>
+            >
+                {{ (counts[section.id] ?? 0) > 99 ? '99+' : counts[section.id] }}
+            </span>
+        </span>
         <div class="app-rail__spacer" />
         <PxIconButton
             size="md"
@@ -70,6 +88,27 @@ const active = defineModel<SectionId>('active', { required: true });
     padding: var(--space-16) 0;
     background: var(--surface);
     border-right: var(--line) solid var(--border);
+}
+
+.app-rail__item {
+    position: relative;
+    display: inline-flex;
+}
+
+.app-rail__count {
+    position: absolute;
+    top: calc(-1 * var(--space-4));
+    right: calc(-1 * var(--space-4));
+    min-width: var(--space-20);
+    padding: 0 var(--space-6);
+    font: var(--text-caption);
+    font-weight: 800;
+    color: var(--on-primary);
+    text-align: center;
+    pointer-events: none;
+    background: var(--primary);
+    border: var(--line-bold) solid var(--surface);
+    border-radius: var(--radius-pill);
 }
 
 .app-rail__logo {

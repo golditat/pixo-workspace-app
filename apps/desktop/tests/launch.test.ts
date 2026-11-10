@@ -38,6 +38,7 @@ const TARGET = {
 };
 
 beforeEach(() => {
+    window.localStorage.clear();
     setActivePinia(createPinia());
     tauri.invoke.mockReset();
     tauri.isTauri.mockReturnValue(false);
@@ -60,37 +61,54 @@ async function setup() {
     return { memory, workspace, groups, launch: useLaunchStore() };
 }
 
-describe('запуск агента из приложения', () => {
-    it('агенты для задачи; черновик — без записи; «Применить» — один коммит с Agent:', async () => {
+/** Запуск без ошибки; вернёт запись очереди. */
+async function run(
+    launch: ReturnType<typeof useLaunchStore>,
+    agent: Parameters<ReturnType<typeof useLaunchStore>['start']>[0],
+    target: Parameters<ReturnType<typeof useLaunchStore>['start']>[1] = TARGET,
+) {
+    const outcome = await launch.start(agent, target);
+    expect(outcome.error).toBeNull();
+    if (!outcome.record) throw new Error('нет записи');
+    return outcome.record;
+}
+
+describe('запуск агента и очередь предложений', () => {
+    it('результат — в очередь, файлы не тронуты; «Принять» — один коммит с Agent:', async () => {
         const { memory, workspace, groups, launch } = await setup();
         expect(launch.forTask.map((a) => a.name)).toEqual(['decomposition', 'statuses', 'triage']);
         expect(launch.forWorkspace.map((a) => a.name)).toEqual(['digest', 'triage']);
-        const triage = launch.forTask.find((a) => a.name === 'triage');
-        if (!triage) throw new Error('нет триажа');
-        const before = memory.read('tasks/TASK-0147.md');
+        const before = await memory.read('tasks/TASK-0147.md');
 
-        expect(await launch.start(triage, TARGET)).toBeNull();
-        const proposal = launch.proposal;
-        expect(proposal?.changes.map((c) => c.path)).toEqual([
+        const record = await run(launch, named(launch.forTask, 'triage'));
+        expect(launch.pending.map((p) => p.id)).toEqual([record.id]);
+        expect(record).toMatchObject({ agent: 'triage', agentLabel: 'Агент триажа' });
+        expect(record.changes.map((c) => c.path)).toEqual([
             expect.stringMatching(/^comments\/TASK-0147\/\d{8}T\d{6}Z-agent-triage\.md$/),
             'tasks/TASK-0147.md',
         ]);
-        const task = proposal?.changes[1];
+        const task = record.changes[1];
         expect(task?.after).toContain('tags: [безопасная-сделка, акт]');
         expect(task?.entries.map((e) => [e.action, e.decision])).toEqual([
             ['task.update.tags', 'auto'],
             ['task.update.epic', 'review'],
         ]);
-        // Рабочая копия не тронута, пока не применили.
-        expect(await memory.read('tasks/TASK-0147.md')).toBe(await before);
+        // Рабочая копия не тронута, пока не приняли.
+        expect(await memory.read('tasks/TASK-0147.md')).toBe(before);
         expect(memory.writes.size).toBe(0);
         const prompt = (launch.launcher as DemoLauncher).lastJob?.prompt ?? '';
         expect(prompt).toContain('## Инструкция агента (agents/triage.md)');
         expect(prompt).toContain('на задаче TASK-0147 «Таймер автоприёмки акта»');
         expect((launch.launcher as DemoLauncher).lastJob?.login).toBe('margarita-p');
+        // Очередь переживает перезапуск: лежит в localStorage пространства.
+        await flushPromises();
+        expect(window.localStorage.getItem(`pixo.proposals:${workspace.name}`)).toContain(
+            record.id,
+        );
 
-        expect(await launch.apply()).toBe(2);
-        expect(launch.proposal).toBeNull();
+        expect(await launch.accept(record.id)).toEqual({ count: 2, error: null, open: null });
+        expect(launch.pending).toEqual([]);
+        expect(launch.proposals[0]?.status).toBe('accepted');
         expect(await memory.read('tasks/TASK-0147.md')).toContain('акт]');
         expect(groups).toHaveLength(1);
         expect(groups[0]).toMatchObject({
@@ -99,64 +117,95 @@ describe('запуск агента из приложения', () => {
         });
         expect(groups[0]?.extra?.body).toContain('- Задача про подписание акта');
         expect(workspace.texts.get('tasks/TASK-0147.md')).toContain('акт]');
+        // Повторно принять нельзя.
+        expect((await launch.accept(record.id)).count).toBe(0);
     });
 
-    it('«Отменить» — без следа; повторный запуск, пока работает, — отказ', async () => {
+    it('«Отклонить» — без следа, «Вернуть» — снова в очередь; пока работает — отказ', async () => {
         const { memory, groups, launch } = await setup();
         const triage = named(launch.forTask, 'triage');
         const pending = launch.start(triage, TARGET);
-        expect(await launch.start(triage, TARGET)).toMatch(/уже работает/);
-        expect(await pending).toBeNull();
-        launch.discard();
-        expect(launch.proposal).toBeNull();
+        expect((await launch.start(triage, TARGET)).error).toMatch(/уже работает/);
+        const record = (await pending).record!;
+        launch.reject(record.id);
+        expect(launch.pending).toEqual([]);
+        expect(launch.proposals[0]).toMatchObject({ status: 'rejected' });
         expect(memory.writes.size).toBe(0);
         expect(groups).toEqual([]);
-        expect(await launch.apply()).toBe(0);
+        launch.restore(record.id);
+        expect(launch.pending.map((p) => p.id)).toEqual([record.id]);
+        expect(launch.pending[0]?.decided).toBeUndefined();
     });
 
-    it('без изменений и без агента; ошибка запуска — текст', async () => {
+    it('«Поправить» — коммит и файл для правки; изменился файл — принять нельзя', async () => {
+        const { launch, workspace, memory } = await setup();
+        const first = await run(launch, named(launch.forTask, 'statuses'));
+        expect(await launch.accept(first.id, true)).toMatchObject({
+            count: 2,
+            open: 'tasks/TASK-0147.md',
+        });
+        expect(launch.proposals.find((p) => p.id === first.id)?.status).toBe('edited');
+
+        const second = await run(launch, named(launch.forTask, 'triage'));
+        await workspace.save(
+            'tasks/TASK-0147.md',
+            `${await memory.read('tasks/TASK-0147.md')}\nправка`,
+        );
+        const stale = await launch.accept(second.id);
+        expect(stale.count).toBe(0);
+        expect(stale.error).toMatch(/изменились tasks\/TASK-0147\.md/);
+        expect(launch.pending.map((p) => p.id)).toEqual([second.id]);
+    });
+
+    it('менять нечего, ошибка запуска, нет агента; журнал команды — коммиты с Agent:', async () => {
         const { launch } = await setup();
         const decomposition = named(launch.forTask, 'decomposition');
         // Нет записи для агента — только чтение.
         const saved = DEMO_REPLAYS.decomposition;
         delete DEMO_REPLAYS.decomposition;
         try {
-            expect(await launch.start(decomposition, TARGET)).toBeNull();
+            expect(await launch.start(decomposition, TARGET)).toEqual({
+                error: null,
+                record: null,
+            });
         } finally {
             DEMO_REPLAYS.decomposition = saved!;
         }
-        expect(launch.proposal?.changes).toEqual([]);
-        expect(launch.proposal?.summary).toBe('Демо-запуск: менять нечего.');
+        expect(launch.proposals).toEqual([]);
         launch.launcher = {
             launch: async () => {
                 throw new Error('упал');
             },
         };
-        expect(await launch.start(decomposition, TARGET)).toBe(
+        expect((await launch.start(decomposition, TARGET)).error).toBe(
             'Агент декомпозиции (Claude Code): упал',
         );
+        await launch.loadTeam();
+        expect(launch.team.every((c) => c.agent)).toBe(true);
         useAgentStore().installed = [];
-        expect(await launch.start(decomposition, TARGET)).toMatch(/Не найден локальный агент/);
+        expect((await launch.start(decomposition, TARGET)).error).toMatch(
+            /Не найден локальный агент/,
+        );
     });
 });
 
 describe('встроенные агенты (P-34), демо-запуск', () => {
     it('статусы: перевод и комментарий о причине', async () => {
         const { launch } = await setup();
-        expect(await launch.start(named(launch.forTask, 'statuses'), TARGET)).toBeNull();
-        const task = launch.proposal?.changes.find((c) => c.path === 'tasks/TASK-0147.md');
+        const record = await run(launch, named(launch.forTask, 'statuses'));
+        const task = record.changes.find((c) => c.path === 'tasks/TASK-0147.md');
         expect(task?.after).toContain('status: in-review');
         expect(task?.entries.map((e) => [e.action, e.decision])).toEqual([
             ['task.update.status', 'auto'],
         ]);
-        expect(launch.proposal?.changes).toHaveLength(2);
+        expect(record.changes).toHaveLength(2);
     });
 
     it('декомпозиция: подзадачи-черновики, вторая ждёт первую', async () => {
         const { launch, groups } = await setup();
         const epic = { ...TARGET, id: 'TASK-0142', path: 'tasks/TASK-0142.md' };
-        expect(await launch.start(named(launch.forTask, 'decomposition'), epic)).toBeNull();
-        const drafts = launch.proposal?.changes ?? [];
+        const record = await run(launch, named(launch.forTask, 'decomposition'), epic);
+        const drafts = record.changes;
         expect(drafts.map((c) => c.path)).toEqual([
             expect.stringMatching(/^tasks\/_drafts\/[0-9A-Z]{26}\.md$/),
             expect.stringMatching(/^tasks\/_drafts\/[0-9A-Z]{26}\.md$/),
@@ -171,15 +220,15 @@ describe('встроенные агенты (P-34), демо-запуск', () =
         const ulid = first?.path.slice('tasks/_drafts/'.length, -'.md'.length);
         expect(second?.after).toContain(`blocked_by: [draft:${ulid}]`);
         expect(second?.after).toContain('parent: TASK-0142');
-        expect(await launch.apply()).toBe(2);
+        expect((await launch.accept(record.id)).count).toBe(2);
         expect(groups[0]?.summary).toBe('agent(decomposition): TASK-0142');
     });
 
     it('сводки: документ дня на всём пространстве', async () => {
         const { launch, groups, memory } = await setup();
         const target = { kind: 'workspace' as const, date: '2026-11-10' };
-        expect(await launch.start(named(launch.forWorkspace, 'digest'), target)).toBeNull();
-        const doc = launch.proposal?.changes[0];
+        const record = await run(launch, named(launch.forWorkspace, 'digest'), target);
+        const doc = record.changes[0];
         expect(doc?.path).toBe('docs/daily/2026-11-10.md');
         expect(doc?.before).toBeNull();
         expect(doc?.after).toContain('title: Сводка за 2026-11-10');
@@ -187,7 +236,7 @@ describe('встроенные агенты (P-34), демо-запуск', () =
         expect((launch.launcher as DemoLauncher).lastJob?.prompt).toContain(
             'Сегодня 2026-11-10 (дата по Москве).',
         );
-        expect(await launch.apply()).toBe(1);
+        expect((await launch.accept(record.id)).count).toBe(1);
         expect(groups[0]?.summary).toBe('agent(digest): workspace');
         expect(await memory.read('docs/daily/2026-11-10.md')).toContain('**В работе:**');
     });

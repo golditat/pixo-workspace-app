@@ -68,6 +68,11 @@
     --text-avatar-lg: 800 13px / 1 var(--font-sans); /* Инициалы в аватаре 36 */
     --text-logo: 800 18px / 1 var(--font-sans); /* Буква в плитке логотипа */
 
+    /* Экран 6 «Предложения агентов»: основная колонка и правая панель */
+    --proposals-main: 560px;
+    --proposals-side: 320px;
+    --proposals-side-max: 360px;
+
     /* Движение — по ДС: 150–200 мс ease-out, модалка 240 мс */
     --motion-fast: 150ms ease-out;
     --motion-modal: 240ms ease-out;
