@@ -28,3 +28,5 @@ integrations:
   git_host: gitlab
   code_repos: [pixo/pixo-backend, pixo/pixo-frontend]
   messenger: { kind: telegram, chat: "[ID ЧАТА]" }
+sections:                      # подключённые разделы — отдельные репозитории
+  - { path: finance, repo: pixo/pixo-workspace-finance }

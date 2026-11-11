@@ -1,0 +1,5 @@
+# Пространство Pixo Workspace. Задания — в .gitlab/*.gitlab-ci.yml; меняются только через MR.
+stages: [test]
+
+include:
+    - local: .gitlab/policy-check.gitlab-ci.yml
