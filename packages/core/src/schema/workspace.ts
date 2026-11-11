@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { compileFormula, FormulaError } from '../priority/formula';
 import { FORMAT_VERSION } from '../version';
 import { globSchema, hasDuplicates, slugSchema, taskPrefixSchema } from './primitives';
 
@@ -43,9 +44,25 @@ export const prioritizationSchema = z
         fields: z.record(slugSchema, scoreFieldSchema),
         formula: z.string().min(1).optional(),
     })
-    .refine((p) => p.framework !== 'custom' || p.formula !== undefined, {
-        message: 'Для framework: custom нужна formula',
-        path: ['formula'],
+    .superRefine((p, ctx) => {
+        if (p.framework === 'custom' && p.formula === undefined) {
+            ctx.addIssue({
+                code: 'custom',
+                message: 'Для framework: custom нужна formula',
+                path: ['formula'],
+            });
+        }
+        if (p.formula === undefined) return;
+        try {
+            compileFormula(p.formula, Object.keys(p.fields));
+        } catch (error) {
+            if (!(error instanceof FormulaError)) throw error;
+            ctx.addIssue({
+                code: 'custom',
+                message: `Формула: ${error.message} (символ ${error.position + 1})`,
+                path: ['formula'],
+            });
+        }
     });
 
 /** Репозиторий на хостинге: `owner/repo` или `group/subgroup/repo` (GitLab). */

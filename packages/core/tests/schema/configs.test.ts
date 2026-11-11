@@ -42,6 +42,26 @@ describe('workspace.yml', () => {
         ['custom без формулы', { prioritization: { framework: 'custom', fields: {} } }],
         ['неизвестный фреймворк', { prioritization: { framework: 'moscow', fields: {} } }],
         [
+            'формула с ошибкой',
+            {
+                prioritization: {
+                    framework: 'custom',
+                    fields: { a: { label: 'А' } },
+                    formula: 'a *',
+                },
+            },
+        ],
+        [
+            'формула с неизвестным полем',
+            {
+                prioritization: {
+                    framework: 'custom',
+                    fields: { a: { label: 'А' } },
+                    formula: 'a * b',
+                },
+            },
+        ],
+        [
             'min больше max',
             {
                 prioritization: {
@@ -74,6 +94,22 @@ describe('workspace.yml', () => {
         ['неизвестный режим эмбеддингов', { ai: { embeddings: 'cloud' } }],
     ])('отклоняет: %s', (_name, patch) => {
         expect(workspaceSchema.safeParse(withFields(workspace, patch)).success).toBe(false);
+    });
+
+    it('ошибка формулы — с местом', () => {
+        const result = workspaceSchema.safeParse(
+            withFields(workspace, {
+                prioritization: {
+                    framework: 'custom',
+                    fields: { a: { label: 'А' } },
+                    formula: '(a',
+                },
+            }),
+        );
+        expect(result.error?.issues[0]).toMatchObject({
+            path: ['prioritization', 'formula'],
+            message: 'Формула: Не хватает «)» (символ 3)',
+        });
     });
 
     it('принимает выключатель агентов', () => {

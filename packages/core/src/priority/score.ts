@@ -1,9 +1,12 @@
 import { parseYaml } from '../format/yaml';
+import { cachedFormula } from './formula';
 
 /** Фреймворк приоритизации из `workspace.yml prioritization`. */
 export interface Prioritization {
     framework: string;
     formula?: string;
+    /** Ключи `prioritization.fields` — для имён с дефисом в своей формуле. */
+    fields?: string[];
 }
 
 export const DEFAULT_PRIORITIZATION: Prioritization = { framework: 'rice' };
@@ -13,9 +16,18 @@ export function workspacePrioritization(workspaceYml: string | null): Prioritiza
     const parsed = workspaceYml ? parseYaml(workspaceYml) : null;
     const raw = parsed?.success ? parsed.file.data.prioritization : undefined;
     if (!raw || typeof raw !== 'object') return DEFAULT_PRIORITIZATION;
-    const { framework, formula } = raw as { framework?: unknown; formula?: unknown };
+    const { framework, formula, fields } = raw as {
+        framework?: unknown;
+        formula?: unknown;
+        fields?: unknown;
+    };
     if (typeof framework !== 'string') return DEFAULT_PRIORITIZATION;
-    return typeof formula === 'string' ? { framework, formula } : { framework };
+    const result: Prioritization = { framework };
+    if (typeof formula === 'string') result.formula = formula;
+    if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+        result.fields = Object.keys(fields);
+    }
+    return result;
 }
 
 /** Значение критерия: число или `{ value, source: ai }`; иначе — нет значения. */
@@ -40,8 +52,8 @@ function all(score: Record<string, unknown>, fields: string[]): number[] | null 
 /**
  * Балл приоритета по формулам M6: RICE = reach × impact × confidence ÷ effort;
  * ICE = impact × confidence × ease; WSJF = (business_value + time_criticality + risk_reduction) ÷ job_size.
- * Нет нужного поля или деление на ноль — `null` («Нужна оценка»).
- * `custom` (безопасный парсер формулы) и очередь с зависимостями — задача P-26; пока `null`.
+ * `custom` — своя формула (`formula.ts`, без `eval`).
+ * Нет нужного поля, деление на ноль или формула с ошибкой — `null` («Нужна оценка»).
  */
 export function priorityScore(score: unknown, prioritization: Prioritization): number | null {
     if (!score || typeof score !== 'object' || Array.isArray(score)) return null;
@@ -58,6 +70,12 @@ export function priorityScore(score: unknown, prioritization: Prioritization): n
         case 'wsjf': {
             const v = all(s, ['business_value', 'time_criticality', 'risk_reduction', 'job_size']);
             return v && v[3] !== 0 ? ((v[0] ?? 0) + (v[1] ?? 0) + (v[2] ?? 0)) / (v[3] ?? 1) : null;
+        }
+        case 'custom': {
+            const formula = prioritization.formula
+                ? cachedFormula(prioritization.formula, prioritization.fields)
+                : null;
+            return formula ? formula.evaluate((field) => value(s, field)) : null;
         }
         default:
             return null;
