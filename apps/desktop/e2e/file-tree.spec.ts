@@ -51,7 +51,8 @@ test('экран 1: левая колонка как на макете', async (
         /docs.*Выплаты.*СБП — спецификация/,
     );
     await expect(column.getByRole('status')).toHaveText('Ещё не синхронизировано');
-    await expect(page.getByRole('heading', { level: 1, name: 'СБП — спецификация' })).toBeVisible();
+    // Заголовок страницы — `#` из текста документа, как на макете.
+    await expect(page.locator('.cm-heading-1')).toContainText('Выплаты исполнителям через СБП');
 });
 
 test('служебные файлы скрыты, кроме режима «Показать всё»', async ({ page }) => {

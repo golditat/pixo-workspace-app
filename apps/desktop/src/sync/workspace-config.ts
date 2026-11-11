@@ -3,6 +3,8 @@ export interface WorkspaceConfig {
     path: string;
     host: { kind: 'gitlab' | 'github'; baseUrl?: string };
     author: { name: string; email: string };
+    /** Логин на хостинге — автор задач (`created_by`). */
+    login?: string;
 }
 
 export const WORKSPACE_KEY = 'pixo.workspace';

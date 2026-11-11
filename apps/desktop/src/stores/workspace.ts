@@ -4,18 +4,23 @@ import {
     DOC_FIELD_ORDER,
     findTrail,
     FOLDER_NOTE,
+    linkOptions,
+    LinkResolver,
+    type MemberOption,
+    memberOptions,
     moveTarget,
     parseMarkdown,
     parseYaml,
     planCreate,
     planRename,
     serializeMarkdown,
+    taskFromSelection,
     type TreeEntry,
     type TreeNode,
 } from '@pixo/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 
 import { demoWorkspace, TauriWorkspace, type WorkspacePort } from '../files/workspace-port';
 import { loadWorkspaceConfig } from '../sync/workspace-config';
@@ -24,7 +29,12 @@ import { loadWorkspaceConfig } from '../sync/workspace-config';
 const EDITABLE_ROOTS = ['docs', 'templates'];
 
 export function createWorkspace(): WorkspacePort | null {
-    if (!isTauri()) return demoWorkspace();
+    if (!isTauri()) {
+        // Веб-сборка (dev и e2e): демо-хранилище доступно тестам через window.
+        const demo = demoWorkspace();
+        window.__pixoWorkspace = demo;
+        return demo;
+    }
     const config = loadWorkspaceConfig();
     return config ? new TauriWorkspace(config.path) : null;
 }
@@ -69,7 +79,51 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         port.value = next;
         entries.value = next ? await next.snapshot() : [];
         await loadSections();
+        members.value = memberOptions(next ? await next.read('access.yml') : null);
         if (selected.value && !paths.value.has(selected.value)) selected.value = null;
+    }
+
+    /** Участники для `@` из `access.yml`. */
+    const members = ref<MemberOption[]>([]);
+    /** Подсказки для `[[`: документы и задачи. */
+    const links = computed(() => linkOptions(entries.value));
+    const resolver = computed(() => new LinkResolver(paths.value));
+    /** Есть ли файл по цели ссылки. */
+    const resolve = (target: string): boolean => resolver.value.resolve(target) !== null;
+
+    /** Полный текст открытого файла (снимок хранит только начало). */
+    const openText = ref<string | null>(null);
+    watch(selected, async (path) => {
+        openText.value = path && port.value ? await port.value.read(path) : null;
+    });
+
+    /** Переход по ссылке `[[…]]`. `false` — цели нет. */
+    function openLink(target: string): boolean {
+        const path = resolver.value.resolve(target);
+        if (path === null) return false;
+        select(path);
+        return true;
+    }
+
+    /** Автосохранение из редактора: на диск, затем коммит по бездействию (через onChange). */
+    async function save(path: string, text: string): Promise<void> {
+        if (!port.value) return;
+        await port.value.write(path, text);
+        if (selected.value === path) openText.value = text;
+        await changed();
+    }
+
+    /** Задача из выделения: черновик рядом с остальными задачами; вернёт ссылку для текста. */
+    async function createTaskFromSelection(
+        selection: string,
+        login: string,
+    ): Promise<string | null> {
+        if (!port.value) return null;
+        const draft = taskFromSelection(selection, login);
+        if (!draft) return null;
+        await port.value.write(draft.path, draft.text);
+        await changed();
+        return draft.link;
     }
 
     async function loadSections(): Promise<void> {
@@ -219,6 +273,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     return {
+        members,
+        links,
+        resolve,
+        openText,
+        openLink,
+        save,
+        createTaskFromSelection,
         port,
         entries,
         showAll,

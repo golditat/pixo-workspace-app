@@ -75,6 +75,11 @@ export const useSyncStore = defineStore('sync', () => {
     /** Уведомления о номерах задач — живут, пока человек их не закроет. */
     const notices = ref<string[]>([]);
 
+    /** Своё уведомление интерфейса (не из синхронизации). */
+    function notify(text: string): void {
+        notices.value = [...notices.value, text];
+    }
+
     function dismissNotice(index: number): void {
         notices.value = notices.value.filter((_, i) => i !== index);
     }
@@ -107,6 +112,7 @@ export const useSyncStore = defineStore('sync', () => {
         conflicts,
         notices,
         dismissNotice,
+        notify,
         start,
         sync,
         resolve,
