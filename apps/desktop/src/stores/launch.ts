@@ -3,65 +3,116 @@ import {
     type AgentKind,
     agentsForTask,
     agentsForWorkspace,
+    type CommitInfo,
     launchPrompt,
     type LaunchTarget,
+    type ProposalChange,
+    type ProposalEntry,
+    type ProposalRecord,
+    pruneProposals,
+    staleFiles,
+    ulid,
     type WorkspaceAgent,
 } from '@pixo/core';
 import { defineStore } from 'pinia';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 
-import { createLauncher, type LaunchJournalEntry } from '../agent/launch';
+import { createLauncher } from '../agent/launch';
 import { currentIdentity } from '../identity';
 import { useAgentStore } from './agent';
 import { useWorkspaceStore } from './workspace';
 
-/** Изменение файла в черновике агента и записи журнала по нему. */
-export interface ProposedChange {
-    path: string;
-    before: string | null;
-    after: string;
-    entries: LaunchJournalEntry[];
-}
-
-export interface Proposal {
-    agent: WorkspaceAgent;
-    target: LaunchTarget;
-    summary: string;
-    changes: ProposedChange[];
-    /** Отказы workspace-mcp: агент пытался, но правила не пустили. */
-    denied: LaunchJournalEntry[];
-}
-
 /** Конфиги, которые workspace-mcp читает при старте, — для демо в памяти. */
 const CONFIG_FILES = ['workspace.yml', 'access.yml', '.aiignore', 'CLAUDE.md'];
 
+/** Итог запуска: ошибка или запись в очереди (`null` — менять нечего). */
+export interface LaunchOutcome {
+    error: string | null;
+    record: ProposalRecord | null;
+}
+
+/** Итог решения по предложению: сколько файлов записано, ошибка, что открыть для правки. */
+export interface DecisionOutcome {
+    count: number;
+    error: string | null;
+    open: string | null;
+}
+
+function iso(now: number): string {
+    return new Date(now).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /**
- * Запуск агента пространства из приложения (P-33): локальный агент человека, изменения —
- * в черновик; «Применить» — один коммит с трейлером `Agent: <имя>`, «Отменить» — без следа.
+ * Запуск агента и очередь его предложений (P-33, P-35). Локальный агент человека пишет в
+ * черновик; результат ложится в очередь «Ждут решения» и хранится локально, пока человек не
+ * примет («Принять» — один коммит с трейлером `Agent: <имя>`) или не отклонит его.
  */
 export const useLaunchStore = defineStore('launch', () => {
     const launcher = shallowRef(createLauncher());
     const running = ref<WorkspaceAgent | null>(null);
-    const proposal = shallowRef<Proposal | null>(null);
-    const applying = ref(false);
+    const deciding = ref<string | null>(null);
+    const proposals = ref<ProposalRecord[]>([]);
+    /** Коммиты агентов в пространстве (трейлер `Agent:`) — у всей команды. */
+    const team = ref<CommitInfo[]>([]);
 
-    const forTask = computed(() => agentsForTask(useWorkspaceStore().agents));
-    const forWorkspace = computed(() => agentsForWorkspace(useWorkspaceStore().agents));
+    const workspace = useWorkspaceStore();
+    const forTask = computed(() => agentsForTask(workspace.agents));
+    const forWorkspace = computed(() => agentsForWorkspace(workspace.agents));
+    const pending = computed(() => proposals.value.filter((p) => p.status === 'pending'));
 
-    /** Запустить; вернёт текст ошибки или `null`. */
-    async function start(agent: WorkspaceAgent, target: LaunchTarget): Promise<string | null> {
-        if (running.value) return 'Агент уже работает — дождитесь результата';
+    const storageKey = computed(() => `pixo.proposals:${workspace.name}`);
+    let loading = false;
+    watch(
+        storageKey,
+        (key) => {
+            loading = true;
+            try {
+                const raw = window.localStorage.getItem(key);
+                proposals.value = raw ? (JSON.parse(raw) as ProposalRecord[]) : [];
+            } catch {
+                proposals.value = [];
+            }
+            loading = false;
+        },
+        { immediate: true },
+    );
+    watch(
+        proposals,
+        (list) => {
+            if (loading) return;
+            try {
+                window.localStorage.setItem(storageKey.value, JSON.stringify(list));
+            } catch {
+                // Хранилище недоступно (приватный режим) — очередь живёт до перезапуска.
+            }
+        },
+        { deep: true },
+    );
+
+    function update(id: string, patch: Partial<ProposalRecord>): void {
+        proposals.value = pruneProposals(
+            proposals.value.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+            Date.now(),
+        );
+    }
+
+    /** Запустить агента; результат — в очередь. */
+    async function start(agent: WorkspaceAgent, target: LaunchTarget): Promise<LaunchOutcome> {
+        if (running.value)
+            return { error: 'Агент уже работает — дождитесь результата', record: null };
         running.value = agent;
-        const workspace = useWorkspaceStore();
         const agents = useAgentStore();
         let kind: AgentKind | null = null;
         try {
             if (!agents.detected) await agents.detect();
             kind = agents.kind;
             if (!kind)
-                return 'Не найден локальный агент: установите Claude Code или Codex CLI и перезапустите приложение';
+                return {
+                    error: 'Не найден локальный агент: установите Claude Code или Codex CLI и перезапустите приложение',
+                    record: null,
+                };
             const port = workspace.port;
-            if (!port) return 'Пространство не подключено';
+            if (!port) return { error: 'Пространство не подключено', record: null };
             const read = async (path: string) => [path, await port.read(path)] as const;
             const configs = await Promise.all(
                 [...CONFIG_FILES, `agents/${agent.name}.yml`].map(read),
@@ -83,7 +134,7 @@ export const useLaunchStore = defineStore('launch', () => {
                 prompt,
                 files,
             });
-            const changes: ProposedChange[] = [];
+            const changes: ProposalChange[] = [];
             for (const [path, after] of [...result.files].sort(([a], [b]) => (a < b ? -1 : 1))) {
                 const before = files.get(path) ?? (await port.read(path));
                 if (before === after) continue;
@@ -94,61 +145,117 @@ export const useLaunchStore = defineStore('launch', () => {
                     entries: result.journal.filter((e) => e.path === path && e.decision !== 'deny'),
                 });
             }
-            proposal.value = {
-                agent,
+            const denied: ProposalEntry[] = result.journal.filter((e) => e.decision === 'deny');
+            if (changes.length === 0 && denied.length === 0) return { error: null, record: null };
+            const now = Date.now();
+            const record: ProposalRecord = {
+                id: ulid(now),
+                agent: agent.name,
+                agentLabel: agent.label,
                 target,
+                created: iso(now),
                 summary: result.summary,
                 changes,
-                denied: result.journal.filter((e) => e.decision === 'deny'),
+                denied,
+                // Только отказы и ничего к записи — сразу в отклонённые: решать нечего.
+                status: changes.length === 0 ? 'rejected' : 'pending',
+                ...(changes.length === 0 ? { decided: iso(now) } : {}),
             };
-            return null;
+            proposals.value = pruneProposals([record, ...proposals.value], now);
+            return { error: null, record };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            return kind ? `${agent.label} (${AGENT_LABELS[kind]}): ${message}` : message;
+            return {
+                error: kind ? `${agent.label} (${AGENT_LABELS[kind]}): ${message}` : message,
+                record: null,
+            };
         } finally {
             running.value = null;
         }
     }
 
-    /** «Применить»: все изменения черновика — одним коммитом; почему — в тексте коммита. */
-    async function apply(): Promise<number> {
-        const current = proposal.value;
-        if (!current || current.changes.length === 0) {
-            proposal.value = null;
-            return 0;
-        }
-        applying.value = true;
+    /**
+     * «Принять» — все изменения одним коммитом; почему — в тексте коммита. `edit` — «Поправить»:
+     * то же, но человек сразу правит первый файл (в метрике — «принято с правками»).
+     */
+    async function accept(id: string, edit = false): Promise<DecisionOutcome> {
+        const record = proposals.value.find((p) => p.id === id);
+        if (!record || record.status !== 'pending') return { count: 0, error: null, open: null };
+        const port = workspace.port;
+        if (!port) return { count: 0, error: 'Пространство не подключено', open: null };
+        const current = new Map<string, string | null>();
+        for (const change of record.changes) current.set(change.path, await port.read(change.path));
+        const stale = staleFiles(record, (path) => current.get(path) ?? null);
+        if (stale.length > 0)
+            return {
+                count: 0,
+                error: `После запуска агента изменились ${stale.join(', ')} — запустите агента заново или отклоните предложение`,
+                open: null,
+            };
+        deciding.value = id;
         try {
             const why = [
-                ...new Set(current.changes.flatMap((c) => c.entries.map((e) => `- ${e.why}`))),
+                ...new Set(record.changes.flatMap((c) => c.entries.map((e) => `- ${e.why}`))),
             ];
-            const where = current.target.kind === 'task' ? current.target.id : 'workspace';
-            await useWorkspaceStore().saveGroup(
-                new Map(current.changes.map((c) => [c.path, c.after])),
-                `agent(${current.agent.name}): ${where}`,
-                { body: why.join('\n'), trailers: [['Agent', current.agent.name]] },
+            const where = record.target.kind === 'task' ? record.target.id : 'workspace';
+            await workspace.saveGroup(
+                new Map(record.changes.map((c) => [c.path, c.after])),
+                `agent(${record.agent}): ${where}`,
+                { body: why.join('\n'), trailers: [['Agent', record.agent]] },
             );
-            proposal.value = null;
-            return current.changes.length;
+            update(id, { status: edit ? 'edited' : 'accepted', decided: iso(Date.now()) });
+            return {
+                count: record.changes.length,
+                error: null,
+                // Править — задачу или документ, а не комментарий агента.
+                open: edit
+                    ? ((
+                          record.changes.find((c) => !c.path.startsWith('comments/')) ??
+                          record.changes[0]
+                      )?.path ?? null)
+                    : null,
+            };
         } finally {
-            applying.value = false;
+            deciding.value = null;
         }
     }
 
-    /** «Отменить»: черновик забывается, в рабочей копии и git ничего не меняется. */
-    function discard(): void {
-        proposal.value = null;
+    /** «Отклонить»: черновик остаётся только в очереди отклонённых, в git ничего не меняется. */
+    function reject(id: string): void {
+        update(id, { status: 'rejected', decided: iso(Date.now()) });
+    }
+
+    /** «Вернуть» отклонённое в очередь. */
+    function restore(id: string): void {
+        const record = proposals.value.find((p) => p.id === id);
+        if (record?.status !== 'rejected' || record.changes.length === 0) return;
+        const { decided: _decided, ...rest } = record;
+        proposals.value = pruneProposals(
+            proposals.value.map((p) => (p.id === id ? { ...rest, status: 'pending' } : p)),
+            Date.now(),
+        );
+    }
+
+    /** Коммиты агентов из истории пространства — последние 200 коммитов. */
+    async function loadTeam(): Promise<void> {
+        const port = workspace.port;
+        if (!port) return;
+        team.value = (await port.commitsSince(null, 200)).filter((c) => c.agent);
     }
 
     return {
         launcher,
         running,
-        proposal,
-        applying,
+        deciding,
+        proposals,
+        pending,
+        team,
         forTask,
         forWorkspace,
         start,
-        apply,
-        discard,
+        accept,
+        reject,
+        restore,
+        loadTeam,
     };
 });

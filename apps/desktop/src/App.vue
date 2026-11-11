@@ -12,9 +12,9 @@ import {
     type TreeNode,
 } from '@pixo/core';
 import { ChevronLeft, FileText } from 'lucide-vue-next';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
-import AgentProposals from './agent/AgentProposals.vue';
+import ProposalsView from './agent/ProposalsView.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
@@ -44,7 +44,7 @@ import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
-import { useLaunchStore } from './stores/launch';
+import { type LaunchOutcome, useLaunchStore } from './stores/launch';
 import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
 import { useSearchStore } from './stores/search';
@@ -65,35 +65,59 @@ const workspace = useWorkspaceStore();
 const task = useTaskStore();
 const launch = useLaunchStore();
 
-/** Запуск агента на открытой задаче (P-33): черновик — в окно предложений. */
+/** Итог запуска агента — уведомлением; предложения ждут в разделе «Агенты» (P-35). */
+function reportLaunch(label: string, outcome: LaunchOutcome): void {
+    if (outcome.error) sync.notify(outcome.error);
+    else if (!outcome.record) sync.notify(`${label}: менять нечего`);
+    else if (outcome.record.changes.length === 0)
+        sync.notify(`${label}: правила отклонили все действия — подробности в разделе «Агенты»`);
+    else {
+        const n = outcome.record.changes.length;
+        sync.notify(
+            `${label}: ${n} ${plural(n, 'файл', 'файла', 'файлов')} на решение — в разделе «Агенты»`,
+        );
+    }
+}
+
+/** Запуск агента на открытой задаче (P-33). */
 async function launchOnTask(name: string): Promise<void> {
     const agent = launch.forTask.find((a) => a.name === name);
     const path = task.path;
     if (!agent || !path || !task.card) return;
     const id = task.card.id ?? path.slice('tasks/'.length, -'.md'.length);
-    const error = await launch.start(agent, {
-        kind: 'task',
-        id,
-        title: task.card.title,
-        path,
-    });
-    if (error) sync.notify(error);
+    reportLaunch(
+        agent.label,
+        await launch.start(agent, { kind: 'task', id, title: task.card.title, path }),
+    );
 }
 
 /** Запуск агента на всём пространстве с доски (P-34): сводки, разбор новых задач. */
 async function launchOnWorkspace(name: string): Promise<void> {
     const agent = launch.forWorkspace.find((a) => a.name === name);
     if (!agent) return;
-    const error = await launch.start(agent, { kind: 'workspace', date: moscowDate() });
-    if (error) sync.notify(error);
+    reportLaunch(agent.label, await launch.start(agent, { kind: 'workspace', date: moscowDate() }));
 }
 
-async function applyProposal(): Promise<void> {
-    const name = launch.proposal?.agent.label ?? 'Агент';
-    const count = await launch.apply();
-    if (count > 0)
-        sync.notify(`${name}: изменения применены (${count} ${count === 1 ? 'файл' : 'файла'})`);
+/** «Принять» / «Поправить» предложение: коммит с Agent:; при правке — открыть файл исходником. */
+async function acceptProposal(id: string, edit = false): Promise<void> {
+    const label = launch.proposals.find((p) => p.id === id)?.agentLabel ?? 'Агент';
+    const result = await launch.accept(id, edit);
+    if (result.error) {
+        sync.notify(result.error);
+        return;
+    }
+    if (result.count > 0)
+        sync.notify(
+            `${label}: изменения записаны (${result.count} ${plural(result.count, 'файл', 'файла', 'файлов')})`,
+        );
+    if (result.open) {
+        section.value = 'docs';
+        workspace.select(result.open);
+        await nextTick();
+        taskSource.value = true;
+    }
 }
+
 const notifications = useNotificationsStore();
 const board = useBoardStore();
 const backlog = useBacklogStore();
@@ -423,6 +447,7 @@ const syncTone = computed<SyncTone>(() => {
             <AppRail
                 v-model:active="section"
                 user-name="Гость"
+                :counts="{ agents: launch.pending.length }"
             />
         </template>
         <template
@@ -607,6 +632,18 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </BoardView>
+        <ProposalsView
+            v-else-if="workspace.port && section === 'agents'"
+            :proposals="launch.proposals"
+            :agents="workspace.agents"
+            :team="launch.team"
+            :deciding="launch.deciding"
+            @accept="acceptProposal"
+            @edit="(id: string) => acceptProposal(id, true)"
+            @reject="launch.reject"
+            @restore="launch.restore"
+            @journal="launch.loadTeam"
+        />
         <BacklogView
             v-else-if="workspace.port && section === 'backlog' && !boardTask"
             v-model:epic="backlog.epic"
@@ -753,12 +790,6 @@ const syncTone = computed<SyncTone>(() => {
         <ConnectView
             v-else
             @connected="reload"
-        />
-        <AgentProposals
-            :proposal="launch.proposal"
-            :applying="launch.applying"
-            @apply="applyProposal"
-            @discard="launch.discard()"
         />
         <CompareDialog
             :comparison="comparison"
