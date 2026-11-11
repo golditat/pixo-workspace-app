@@ -132,3 +132,61 @@ export function taskFromSelection(
     );
     return { path: draft.path, text: draft.text, link: `[[draft:${draft.ulid}]]` };
 }
+
+/** Что подсказывать в простом поле (комментарий): `@` — участники, `[[` — документы и задачи. */
+export interface FieldCompletion {
+    kind: 'member' | 'link';
+    query: string;
+    /** С какой позиции заменять: начало `@` или `[[`. */
+    from: number;
+}
+
+/** Подсказка у курсора: `@ivan` или `[[сбп` перед ним, без пробела в `@` и без `]]` в ссылке. */
+export function fieldCompletionAt(text: string, caret: number): FieldCompletion | null {
+    const before = text.slice(0, caret);
+    const member = /(^|[\s(])@([A-Za-z0-9._-]*)$/.exec(before);
+    if (member)
+        return {
+            kind: 'member',
+            query: member[2] ?? '',
+            from: caret - (member[2] ?? '').length - 1,
+        };
+    const link = /\[\[([^\]\n]*)$/.exec(before);
+    if (link)
+        return { kind: 'link', query: link[1] ?? '', from: caret - (link[1] ?? '').length - 2 };
+    return null;
+}
+
+/** Варианты для поля: совпадение без регистра, сначала с начала строки, не больше `limit`. */
+export function fieldOptions(
+    completion: FieldCompletion,
+    members: readonly MemberOption[],
+    links: readonly LinkOption[],
+    limit = 6,
+): { label: string; detail: string; insert: string }[] {
+    const query = completion.query.toLowerCase();
+    const rank = (text: string) => {
+        const at = text.toLowerCase().indexOf(query);
+        return at < 0 ? -1 : at === 0 ? 0 : 1;
+    };
+    const options =
+        completion.kind === 'member'
+            ? members.map((m) => ({
+                  label: m.login,
+                  detail: m.role,
+                  insert: `@${m.login} `,
+                  key: m.login,
+              }))
+            : links.map((l) => ({
+                  label: l.label,
+                  detail: l.detail,
+                  insert: `[[${l.target}]]`,
+                  key: `${l.label} ${l.target}`,
+              }));
+    return options
+        .map((o) => ({ o, r: rank(o.key) }))
+        .filter(({ r }) => r >= 0)
+        .sort((a, b) => a.r - b.r)
+        .slice(0, limit)
+        .map(({ o }) => ({ label: o.label, detail: o.detail, insert: o.insert }));
+}

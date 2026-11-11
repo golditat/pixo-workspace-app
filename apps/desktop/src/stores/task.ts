@@ -1,9 +1,13 @@
 import {
     activityTime,
     buildActivity,
+    canManageComment,
+    commentDir,
+    commentStem,
     createComment,
     dayMonth,
     daysLeft,
+    editComment,
     parseComment,
     parseMarkdown,
     setTaskStatus,
@@ -19,6 +23,7 @@ import {
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
+import { currentIdentity } from '../identity';
 import type { ActivityView } from '../tasks/types';
 import { useWorkspaceStore } from './workspace';
 
@@ -110,7 +115,7 @@ export const useTaskStore = defineStore('task', () => {
     });
 
     const comments = computed(() => {
-        const prefix = target.value ? `comments/${target.value}/` : null;
+        const prefix = target.value ? `${commentDir(target.value)}/` : null;
         if (!prefix) return [];
         return [...workspace.texts]
             .filter(([file]) => file.startsWith(prefix) && file.endsWith('.md'))
@@ -151,16 +156,34 @@ export const useTaskStore = defineStore('task', () => {
         return { name: author || 'Без автора', agent: false };
     }
 
-    const activity = computed<ActivityView[]>(() =>
-        buildActivity(comments.value, changes.value).map((item) => {
+    const me = currentIdentity();
+    const role = computed(() => workspace.roleOf(me.login));
+
+    const activity = computed<ActivityView[]>(() => {
+        const byStem = new Map(comments.value.map((c) => [commentStem(c.path), c]));
+        return buildActivity(comments.value, changes.value).map((item): ActivityView => {
             const when = activityTime(item.time, now.value);
             if (item.kind === 'comment') {
+                const { comment } = item;
+                const parent = comment.replyTo ? byStem.get(comment.replyTo) : undefined;
                 return {
-                    key: item.comment.path,
+                    key: comment.path,
                     kind: 'comment',
-                    ...authorName(item.comment.author),
+                    ...authorName(comment.author),
                     when,
-                    text: item.comment.body,
+                    text: comment.body,
+                    comment: {
+                        path: comment.path,
+                        stem: commentStem(comment.path),
+                        body: comment.body,
+                        replyTo: comment.replyTo
+                            ? parent
+                                ? authorName(parent.author).name
+                                : 'удалённый комментарий'
+                            : null,
+                        edited: comment.edited !== null,
+                        canManage: canManageComment(comment.author, me.login, role.value),
+                    },
                 };
             }
             return {
@@ -171,8 +194,8 @@ export const useTaskStore = defineStore('task', () => {
                 when,
                 text: item.change.phrases.join('; '),
             };
-        }),
-    );
+        });
+    });
 
     async function setStatus(next: string): Promise<void> {
         const file = path.value;
@@ -189,11 +212,36 @@ export const useTaskStore = defineStore('task', () => {
         await workspace.save(file, toggleCriterion(text, index));
     }
 
-    /** Комментарий — новый файл в `comments/<ID>/`, никогда не правка чужого. */
-    async function comment(body: string, author: string): Promise<void> {
+    /** Комментарий или ответ — новый файл в `comments/<ID>/`, никогда не правка чужого (M3). */
+    async function comment(body: string, replyTo?: string): Promise<void> {
         if (!target.value || !body.trim()) return;
-        const created = createComment(target.value, author, body);
+        const created = createComment(
+            { target: target.value, author: me.login, body, replyTo },
+            Date.now(),
+            new Set(workspace.texts.keys()),
+        );
         await workspace.save(created.path, created.text);
+    }
+
+    function manageable(path: string): string | null {
+        const text = workspace.texts.get(path);
+        const item = comments.value.find((c) => c.path === path);
+        if (text === undefined || !item) return null;
+        return canManageComment(item.author, me.login, role.value) ? text : null;
+    }
+
+    /** Правка — только автор или администратор. */
+    async function editOwn(path: string, body: string): Promise<void> {
+        const text = manageable(path);
+        if (text === null || !body.trim()) return;
+        const next = editComment(text, body);
+        if (next !== text) await workspace.save(path, next);
+    }
+
+    /** Удаление — только автор или администратор; файл удаляется, ответы остаются. */
+    async function removeOwn(path: string): Promise<void> {
+        if (manageable(path) === null) return;
+        await workspace.save(path, null);
     }
 
     return {
@@ -214,5 +262,9 @@ export const useTaskStore = defineStore('task', () => {
         setStatus,
         toggle,
         comment,
+        editOwn,
+        removeOwn,
+        members: computed(() => workspace.members),
+        links: computed(() => workspace.links),
     };
 });

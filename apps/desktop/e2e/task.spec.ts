@@ -137,21 +137,23 @@ test('из «Готово» — только в «В работе» (transitions
 
 test('комментарий — новый файл в comments/<ID>/ и сразу в ленте', async ({ page }) => {
     await openTask(page);
-    await page.getByRole('textbox', { name: 'Комментарий' }).fill('Проверил на тестовом стенде');
+    await page.getByRole('combobox', { name: 'Комментарий' }).fill('Проверил на тестовом стенде');
     await page.getByRole('button', { name: 'Отправить комментарий' }).click();
     const feed = page.getByRole('list', { name: 'Лента активности' });
     await expect(feed.locator('.task-view__event').last()).toContainText(
         'Проверил на тестовом стенде',
     );
-    await expect(page.getByRole('textbox', { name: 'Комментарий' })).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Комментарий' })).toHaveValue('');
     const files = await page.evaluate(async () => {
         const snapshot = (await window.__pixoWorkspace?.snapshot()) ?? [];
         return snapshot.map((e) => e.path).filter((p) => p.startsWith('comments/TASK-0142/'));
     });
     expect(files).toHaveLength(4);
-    const created = files.find((f) => f.endsWith('-guest.md')) ?? '';
-    expect(created).toMatch(/^comments\/TASK-0142\/\d{8}T\d{6}Z-guest\.md$/);
-    expect(await read(page, created)).toMatch(/^---\nauthor: guest\ncreated: .+Z\n---\nПроверил/);
+    const created = files.find((f) => f.endsWith('-margarita-p.md')) ?? '';
+    expect(created).toMatch(/^comments\/TASK-0142\/\d{8}T\d{6}Z-margarita-p\.md$/);
+    expect(await read(page, created)).toMatch(
+        /^---\nauthor: margarita-p\ncreated: .+Z\n---\nПроверил/,
+    );
 });
 
 test('исходник задачи — в редакторе, назад — к карточке', async ({ page }) => {

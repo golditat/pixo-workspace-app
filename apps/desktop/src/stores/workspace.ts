@@ -211,13 +211,24 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         return true;
     }
 
-    /** Автосохранение из редактора: на диск, затем коммит по бездействию (через onChange). */
-    async function save(path: string, text: string): Promise<void> {
+    /**
+     * Автосохранение из редактора и правки карточек: на диск, затем коммит по бездействию
+     * (через onChange). `null` — удалить файл.
+     */
+    async function save(path: string, text: string | null): Promise<void> {
         if (!port.value) return;
         await port.value.write(path, text);
-        texts.value = new Map(texts.value).set(path, text);
+        const next = new Map(texts.value);
+        if (text === null) next.delete(path);
+        else next.set(path, text);
+        texts.value = next;
         if (selected.value === path) openText.value = text;
         await changed();
+    }
+
+    /** Роль участника из `access.yml`; нет в списке — `null`. */
+    function roleOf(login: string): string | null {
+        return members.value.find((m) => m.login === login)?.role ?? null;
     }
 
     /** Задача из выделения: черновик рядом с остальными задачами; вернёт ссылку для текста. */
@@ -409,6 +420,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         openText,
         openLink,
         save,
+        roleOf,
         createTaskFromSelection,
         port,
         entries,

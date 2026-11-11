@@ -75,6 +75,23 @@ pub struct HistoryEntry {
     pub agent: Option<String>,
 }
 
+/// Коммит со списком изменённых файлов — для уведомлений (M9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitEntry {
+    pub commit: String,
+    /// Первый родитель; `None` — первый коммит репозитория.
+    pub parent: Option<String>,
+    pub author: String,
+    pub email: String,
+    /// Время коммита, секунды Unix.
+    pub time: i64,
+    pub summary: String,
+    pub agent: Option<String>,
+    /// Изменённые пути относительно первого родителя (удалённые — старым путём).
+    pub paths: Vec<String>,
+}
+
 fn history_entry(commit: &git2::Commit, path: &Path) -> Result<HistoryEntry> {
     let message = commit.message().unwrap_or_default();
     let agent = message
@@ -442,6 +459,53 @@ impl Repo {
                     None => break,
                 }
             }
+        }
+        Ok(entries)
+    }
+
+    /// Коммиты от вершины назад до `from` (не включая его), новые сверху, не больше `limit`.
+    /// `from` не найден в истории (например, после force-push) — просто последние `limit`.
+    pub fn commits_since(&self, from: Option<&str>, limit: usize) -> Result<Vec<CommitEntry>> {
+        let Some(head) = self.head_oid()? else {
+            return Ok(Vec::new());
+        };
+        let mut walk = self.repo.revwalk()?;
+        walk.push(head)?;
+        walk.set_sorting(git2::Sort::TIME | git2::Sort::TOPOLOGICAL)?;
+        if let Some(from) = from {
+            if let Ok(oid) = Oid::from_str(from) {
+                if self.repo.find_commit(oid).is_ok() {
+                    walk.hide(oid)?;
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        for oid in walk.take(limit) {
+            let commit = self.repo.find_commit(oid?)?;
+            let parent = commit.parent(0).ok();
+            let parent_tree = match &parent {
+                Some(p) => Some(p.tree()?),
+                None => None,
+            };
+            let diff = self
+                .repo
+                .diff_tree_to_tree(parent_tree.as_ref(), Some(&commit.tree()?), None)?;
+            let paths = diff
+                .deltas()
+                .filter_map(|d| d.new_file().path().or_else(|| d.old_file().path()))
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .collect();
+            let base = history_entry(&commit, Path::new(""))?;
+            entries.push(CommitEntry {
+                commit: base.commit,
+                parent: parent.map(|p| p.id().to_string()),
+                author: base.author,
+                email: base.email,
+                time: base.time,
+                summary: base.summary,
+                agent: base.agent,
+                paths,
+            });
         }
         Ok(entries)
     }

@@ -1,4 +1,4 @@
-import type { TreeEntry } from '@pixo/core';
+import type { CommitInfo, TreeEntry } from '@pixo/core';
 import { invoke } from '@tauri-apps/api/core';
 
 import type { HistoryEntry } from './types';
@@ -20,6 +20,8 @@ export interface WorkspacePort {
     history(path: string, limit?: number): Promise<HistoryEntry[]>;
     /** Файл на коммите; `null` — его там нет. */
     readAtCommit(commit: string, path: string): Promise<string | null>;
+    /** Коммиты после `from` (без него), новые сверху; `null` — последние `limit`. */
+    commitsSince(from: string | null, limit: number): Promise<CommitInfo[]>;
 }
 
 /** Рабочая копия на диске — через команды Rust. */
@@ -67,6 +69,10 @@ export class TauriWorkspace implements WorkspacePort {
     readAtCommit(commit: string, file: string): Promise<string | null> {
         return invoke('repo_read_at_commit', { path: this.path, commit, file });
     }
+
+    commitsSince(from: string | null, limit: number): Promise<CommitInfo[]> {
+        return invoke('repo_commits_since', { path: this.path, from, limit });
+    }
 }
 
 /** Пространство в памяти: веб-сборка без Tauri (dev и e2e) и тесты. */
@@ -85,8 +91,17 @@ export class MemoryWorkspace implements WorkspacePort {
         private readonly now: () => number = () => Date.now(),
     ) {
         this.files = new Map(Object.entries(files));
+        // Демо-данные — один коммит, как у `createDemoRepo`.
+        this.counter += 1;
         for (const [path, text] of this.files)
-            this.record(path, text, 'Pixo Demo', 'Пространство Pixo: демо-данные', DEMO_TIME);
+            this.record(
+                path,
+                text,
+                'Pixo Demo',
+                'Пространство Pixo: демо-данные',
+                DEMO_TIME,
+                false,
+            );
     }
 
     private record(
@@ -95,8 +110,9 @@ export class MemoryWorkspace implements WorkspacePort {
         author: string,
         summary: string,
         time: number,
+        next = true,
     ): void {
-        this.counter += 1;
+        if (next) this.counter += 1;
         const commit = this.counter.toString(16).padStart(40, '0');
         const list = this.versions.get(path) ?? [];
         list.unshift({ commit, path, author, email: '', time, summary, agent: null, text });
@@ -108,13 +124,42 @@ export class MemoryWorkspace implements WorkspacePort {
         return Promise.resolve(list.map(({ text: _text, ...entry }) => entry));
     }
 
-    readAtCommit(commit: string, _path: string): Promise<string | null> {
-        // Номер версии уникален во всём хранилище — путь не нужен.
+    /** Файл на «коммите»: последняя его версия не позже этого номера, как в git. */
+    readAtCommit(commit: string, path: string): Promise<string | null> {
+        const at = parseInt(commit, 16);
+        const version = (this.versions.get(path) ?? []).find((v) => parseInt(v.commit, 16) <= at);
+        return Promise.resolve(version ? version.text : null);
+    }
+
+    /** Версии с одним номером — один «коммит»; родитель — прошлый номер. */
+    commitsSince(from: string | null, limit: number): Promise<CommitInfo[]> {
+        const after = from === null ? 0 : parseInt(from, 16);
+        const byCommit = new Map<string, CommitInfo>();
         for (const list of this.versions.values()) {
-            const version = list.find((v) => v.commit === commit);
-            if (version) return Promise.resolve(version.text);
+            for (const version of list) {
+                const number = parseInt(version.commit, 16);
+                if (number <= after) continue;
+                const known = byCommit.get(version.commit);
+                if (known) {
+                    known.paths.push(version.path);
+                    continue;
+                }
+                byCommit.set(version.commit, {
+                    commit: version.commit,
+                    parent: number > 1 ? (number - 1).toString(16).padStart(40, '0') : null,
+                    author: version.author,
+                    email: version.email,
+                    time: version.time,
+                    summary: version.summary,
+                    agent: version.agent,
+                    paths: [version.path],
+                });
+            }
         }
-        return Promise.resolve(null);
+        const commits = [...byCommit.values()].sort(
+            (a, b) => parseInt(b.commit, 16) - parseInt(a.commit, 16),
+        );
+        return Promise.resolve(commits.slice(0, limit));
     }
 
     snapshot(): Promise<TreeEntry[]> {

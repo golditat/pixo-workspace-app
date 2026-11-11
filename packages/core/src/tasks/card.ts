@@ -1,10 +1,10 @@
+import type { TaskComment } from '../comments/comments';
 import { deepEqual } from '../format/equal';
 import { parseMarkdown, serializeMarkdown } from '../format/markdown';
 import { parseYaml } from '../format/yaml';
 import { findLinkSpans } from '../links/graph';
-import { COMMENT_FIELD_ORDER } from '../schema/comment';
 import { TASK_FIELD_ORDER } from '../schema/task';
-import { type StatusInfo,statusInfo } from './status';
+import { type StatusInfo, statusInfo } from './status';
 
 /** Подписи типов задач — как на макете: «фича», «баг», «техдолг». */
 export const TASK_TYPE_LABELS: Record<string, string> = {
@@ -231,48 +231,6 @@ export function taskChangePhrases(
     return phrases.length > 0 ? phrases : ['изменил задачу'];
 }
 
-/** Комментарий из файла `comments/<ID>/<время>-<автор>.md`. */
-export interface TaskComment {
-    path: string;
-    author: string;
-    created: string;
-    edited: string | null;
-    replyTo: string | null;
-    body: string;
-}
-
-export function parseComment(path: string, text: string): TaskComment {
-    const parsed = parseMarkdown(text);
-    const data = parsed.success ? parsed.file.data : {};
-    return {
-        path,
-        author: str(data.author) ?? '',
-        created: str(data.created) ?? '',
-        edited: str(data.edited),
-        replyTo: str(data.reply_to),
-        body: (parsed.success ? parsed.file.body : text).trim(),
-    };
-}
-
-/**
- * Новый комментарий (M3): один файл на комментарий, так два человека никогда не правят один файл.
- * Имя — `comments/<ID>/<YYYYMMDDTHHMMSSZ>-<автор>.md`; агент `agent:x` в имени — `agent-x`.
- */
-export function createComment(
-    target: string,
-    author: string,
-    body: string,
-    now: number = Date.now(),
-): { path: string; text: string } {
-    const created = iso(now);
-    const stamp = created.replace(/[-:]/g, '');
-    const text = serializeMarkdown(
-        { data: { author, created }, body: `${body.trim()}\n`, source: null },
-        COMMENT_FIELD_ORDER,
-    );
-    return { path: `comments/${target}/${stamp}-${author.replace(':', '-')}.md`, text };
-}
-
 /** Разрешённые переходы из `workspace.yml transitions`; нет ключа — любые. */
 export function workspaceTransitions(workspaceYml: string | null): Record<string, string[]> {
     const parsed = workspaceYml ? parseYaml(workspaceYml) : null;
@@ -406,20 +364,4 @@ export function taskChanges(
             statuses,
         ),
     }));
-}
-
-/** Кусок текста для показа: обычный текст или ссылка `[[…]]` (подпись — `|alias`, если есть). */
-export type TextSegment = { text: string } | { link: string; alias: string | null };
-
-/** Текст описания или комментария на куски — ссылки в интерфейсе становятся чипами. */
-export function textSegments(text: string): TextSegment[] {
-    const segments: TextSegment[] = [];
-    let at = 0;
-    for (const span of findLinkSpans(text)) {
-        if (span.start > at) segments.push({ text: text.slice(at, span.start) });
-        segments.push({ link: span.target, alias: span.alias ? span.alias.slice(1) : null });
-        at = span.end;
-    }
-    if (at < text.length) segments.push({ text: text.slice(at) });
-    return segments;
 }

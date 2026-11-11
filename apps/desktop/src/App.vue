@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { plural, type SlashCommand, type TreeNode } from '@pixo/core';
+import { type AppNotification, plural, type SlashCommand, type TreeNode } from '@pixo/core';
 import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
@@ -9,16 +9,18 @@ import DocumentView from './files/DocumentView.vue';
 import FileDialogs from './files/FileDialogs.vue';
 import FileTree from './files/FileTree.vue';
 import type { FileDialog, HistoryEntry } from './files/types';
+import { currentIdentity } from './identity';
 import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
+import NotificationsMenu from './notify/NotificationsMenu.vue';
+import { useNotificationsStore } from './stores/notifications';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
 import { useWorkspaceStore } from './stores/workspace';
 import ConflictDialog from './sync/ConflictDialog.vue';
 import type { SyncTone } from './sync/types';
-import { loadWorkspaceConfig } from './sync/workspace-config';
 import TaskView from './tasks/TaskView.vue';
 import { PxBanner, PxButton, PxEmptyState } from './ui';
 
@@ -28,14 +30,31 @@ const query = ref('');
 const sync = useSyncStore();
 const workspace = useWorkspaceStore();
 const task = useTaskStore();
+const notifications = useNotificationsStore();
+
+/** Автор уведомления: агент — по имени из конфига. */
+function actorName(actor: string): string {
+    if (!actor.startsWith('agent:')) return actor;
+    const name = actor.slice('agent:'.length);
+    return workspace.agentNames[name] ?? `Агент ${name}`;
+}
+
+function openNotification(item: AppNotification): void {
+    notifications.markRead(item.id);
+    workspace.select(item.open);
+}
+
+// M9: после каждого pull — разбор новых коммитов.
+watch(
+    () => sync.state?.lastSyncedAt,
+    () => void notifications.refresh(),
+);
 /** Задача открыта исходником в редакторе вместо карточки; сбрасывается при смене файла. */
 const taskSource = ref(false);
 watch(
     () => workspace.selected,
     () => (taskSource.value = false),
 );
-/** Логин для авторства комментариев и задач; без подключения — гость. */
-const login = () => loadWorkspaceConfig()?.login ?? 'guest';
 onMounted(async () => {
     sync.start();
     // Правка файлов из дерева — коммит по бездействию и счётчик на кнопке синхронизации.
@@ -46,6 +65,7 @@ onMounted(async () => {
     // Переименование со ссылками, удаление папки — одним коммитом.
     workspace.onGroup = (group) => sync.group(group);
     await workspace.load();
+    await notifications.refresh();
 });
 
 const breadcrumbs = computed(() =>
@@ -120,7 +140,7 @@ async function runCommand(
     replace: (insert: string) => void,
 ): Promise<void> {
     if (command.id === 'task-from-selection') {
-        const link = await workspace.createTaskFromSelection(selection, login());
+        const link = await workspace.createTaskFromSelection(selection, currentIdentity().login);
         if (link) replace(link);
         else sync.notify('Выделите текст будущей задачи — хотя бы три символа');
     } else if (command.id === 'artifact') {
@@ -193,7 +213,17 @@ const syncTone = computed<SyncTone>(() => {
                 :conflict="sync.conflicts.length > 0"
                 @sync="sync.sync()"
                 @resolve="conflictOpen = true"
-            />
+            >
+                <template #actions>
+                    <NotificationsMenu
+                        :items="notifications.items"
+                        :unread="notifications.unread"
+                        :actor-name="actorName"
+                        @open="openNotification"
+                        @read-all="notifications.markAllRead"
+                    />
+                </template>
+            </AppHeader>
         </template>
         <div
             v-if="sync.notices.length > 0"
@@ -223,9 +253,13 @@ const syncTone = computed<SyncTone>(() => {
             :blockers="task.blockers"
             :activity="task.activity"
             :link-label="task.linkLabel"
+            :members="task.members"
+            :links="task.links"
             @status="task.setStatus"
             @toggle="task.toggle"
-            @comment="(body) => task.comment(body, login())"
+            @comment="task.comment"
+            @edit="task.editOwn"
+            @remove="task.removeOwn"
             @open="workspace.select"
             @open-link="openLink"
             @source="taskSource = true"
