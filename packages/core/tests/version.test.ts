@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FORMAT_VERSION, isSupportedFormatVersion } from '../src/index';
+import { FORMAT_VERSION, isSupportedFormatVersion } from '../src';
 
 describe('версия формата', () => {
     it('текущая версия — 1', () => {

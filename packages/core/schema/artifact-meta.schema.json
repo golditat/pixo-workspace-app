@@ -1,0 +1,57 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Метаданные артефакта (script#artifact-meta)",
+    "description": "Файлы: **/*.artifact.html. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "title": {
+            "type": "string",
+            "minLength": 1
+        },
+        "kind": {
+            "type": "string",
+            "enum": [
+                "diagram",
+                "chart",
+                "calculator",
+                "prototype",
+                "dashboard"
+            ]
+        },
+        "data": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": [
+                    "tasks",
+                    "sprints"
+                ]
+            }
+        },
+        "prompt": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "minLength": 1
+            }
+        },
+        "created_by": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                },
+                {
+                    "type": "string",
+                    "pattern": "^agent:[a-z0-9][a-z0-9-]*$"
+                }
+            ]
+        }
+    },
+    "required": [
+        "title",
+        "kind",
+        "created_by"
+    ],
+    "additionalProperties": {}
+}

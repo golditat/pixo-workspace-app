@@ -1,0 +1,172 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Frontmatter задачи",
+    "description": "Файлы: tasks/**/*.md. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "id": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "pattern": "^TASK-\\d{4,}$"
+                },
+                {
+                    "type": "null"
+                }
+            ]
+        },
+        "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 160
+        },
+        "type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "status": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "assignee": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+        },
+        "epic": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "pattern": "^TASK-\\d{4,}$"
+                },
+                {
+                    "type": "string",
+                    "pattern": "^EPIC-\\d+$"
+                }
+            ]
+        },
+        "parent": {
+            "type": "string",
+            "pattern": "^TASK-\\d{4,}$"
+        },
+        "sprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "estimate": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 40
+        },
+        "due": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "blocked_by": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^TASK-\\d{4,}$"
+            }
+        },
+        "related": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^TASK-\\d{4,}$"
+            }
+        },
+        "duplicate_of": {
+            "type": "string",
+            "pattern": "^TASK-\\d{4,}$"
+        },
+        "tags": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-zа-яё0-9-]+$"
+            }
+        },
+        "score": {
+            "type": "object",
+            "propertyNames": {
+                "type": "string"
+            },
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "number"
+                    },
+                    {
+                        "type": "object",
+                        "properties": {
+                            "value": {
+                                "type": "number"
+                            },
+                            "source": {
+                                "type": "string",
+                                "const": "ai"
+                            }
+                        },
+                        "required": [
+                            "value",
+                            "source"
+                        ],
+                        "additionalProperties": false
+                    }
+                ]
+            }
+        },
+        "pin": {
+            "type": "object",
+            "properties": {
+                "rank": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                },
+                "reason": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "rank",
+                "reason"
+            ],
+            "additionalProperties": false
+        },
+        "created": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "updated": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "created_by": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                },
+                {
+                    "type": "string",
+                    "pattern": "^agent:[a-z0-9][a-z0-9-]*$"
+                }
+            ]
+        }
+    },
+    "required": [
+        "id",
+        "title",
+        "type",
+        "status",
+        "created",
+        "updated",
+        "created_by"
+    ],
+    "additionalProperties": {}
+}

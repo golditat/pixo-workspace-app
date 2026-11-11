@@ -46,12 +46,14 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 `npx pnpm@10.34.9` или поставить глобально; Rust (rustup) нужен для `tauri dev/build` — ставить с
 согласия пользователя.
 
-## Где остановились (30.10.2026)
+## Где остановились (03.11.2026)
 
 Код — https://github.com/golditat/pixo-workspace-app (приватный). `gh` стоит и авторизован.
 
 - **P-01** — PR #1 (`feat/P-01-monorepo`), CI зелёный на 3 ОС, ждёт мёрджа.
-- **P-02** — ветка `feat/P-02-design-system` от P-01 (после мёрджа P-01 — rebase на main).
+- **P-02** — PR #2 (`feat/P-02-design-system`, база — P-01), CI зелёный, ждёт мёрджа.
+- **P-03** — ветка `feat/P-03-schemas` от P-02 (P-01 содержит старый CLAUDE.md, поэтому стек на P-02).
+  После мёрджей — rebase на main.
 
 Решения P-01:
 
@@ -71,3 +73,15 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 - Витрина — `apps/desktop/showcase.html`, только dev; e2e — по ней (фикстур `workspace-demo` ещё нет, P-05).
 - Каркас: полоса 72px + шапка 64px без логики; дерево файлов — P-10. Карта статус → тон бейджа — в core
   с задачами про статусы.
+
+Решения P-03 (согласованы с пользователем):
+
+- Схемы проверяют файл сам по себе + правила `workspace.yml` (тип, статус, префикс, критерии `score`).
+  Межфайловое — спринт существует, циклы `parent`/`blocked_by`, `transitions`, assignee из `access.yml` —
+  в policy-check.
+- `epic` — номер задачи или `EPIC-\d+`. `artifact-meta.prompt` — массив строк.
+- Frontmatter (задача, документ, комментарий, спринт, artifact-meta) пропускает неизвестные поля;
+  YAML-конфиги строгие, опечатка = ошибка. `version` = `FORMAT_VERSION`.
+- Даты в схемах — строки ISO (парсер P-04 не должен превращать их в Date). Необязательные поля без `null`.
+- JSON Schema — снапшоты Vitest (`toMatchFileSnapshot`), без tsx: tsx ломает дедупликацию vite в lockfile.
+  Межпольные проверки (повторы, start ≤ end) есть только в Zod.

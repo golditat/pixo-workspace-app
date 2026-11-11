@@ -8,3 +8,6 @@ dist
 apps/desktop/src/styles/tokens/tokens.css
 playwright-report
 test-results
+
+# Сгенерировано из Zod-схем (pnpm schema:export)
+packages/core/schema/
