@@ -5,4 +5,5 @@ export * from './files';
 export * from './frontmatter';
 export * from './issues';
 export * from './markdown';
+export * from './quick';
 export * from './yaml';

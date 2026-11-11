@@ -8,7 +8,15 @@ import {
     TASK_TYPE_LABELS,
     type TaskCard,
 } from '@pixo/core';
-import { Check, Clock, CornerDownRight, FileCode, FileText, Lock } from 'lucide-vue-next';
+import {
+    Check,
+    ChevronLeft,
+    Clock,
+    CornerDownRight,
+    FileCode,
+    FileText,
+    Lock,
+} from 'lucide-vue-next';
 import { ref } from 'vue';
 
 import { PxAvatar, PxBadge, PxButton, PxCard } from '../ui';
@@ -31,6 +39,7 @@ const {
     linkLabel,
     members = [],
     links = [],
+    back = null,
 } = defineProps<{
     card: TaskCard;
     label: string;
@@ -46,6 +55,8 @@ const {
     linkLabel: (target: string) => string;
     members?: readonly MemberOption[];
     links?: readonly LinkOption[];
+    // Ссылка назад над карточкой: «Доска», если открыли с доски.
+    back?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -57,6 +68,7 @@ const emit = defineEmits<{
     open: [path: string];
     openLink: [target: string];
     source: [];
+    back: [];
 }>();
 
 const draft = ref('');
@@ -108,6 +120,19 @@ function sprintText(days: number): string {
 
 <template>
     <div class="task-view">
+        <button
+            v-if="back"
+            type="button"
+            class="task-view__back"
+            @click="emit('back')"
+        >
+            <ChevronLeft
+                :size="16"
+                :stroke-width="1.8"
+                aria-hidden="true"
+            />
+            {{ back }}
+        </button>
         <div class="task-view__main">
             <PxCard class="task-view__section">
                 <div class="task-view__meta">
@@ -483,6 +508,25 @@ function sprintText(days: number): string {
     flex-wrap: wrap;
     gap: var(--space-20);
     align-items: flex-start;
+}
+
+.task-view__back {
+    display: inline-flex;
+    flex: 0 0 100%;
+    gap: var(--space-6);
+    align-items: center;
+    max-width: max-content;
+    padding: 0;
+    font: var(--text-small);
+    font-weight: 700;
+    color: var(--primary);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.task-view__back:hover {
+    color: var(--primary-hover);
 }
 
 .task-view__main {

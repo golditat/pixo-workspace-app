@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { type AppNotification, plural, type SlashCommand, type TreeNode } from '@pixo/core';
+import {
+    type AppNotification,
+    frameworkLabel,
+    plural,
+    type SlashCommand,
+    type TreeNode,
+} from '@pixo/core';
 import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
+import BoardView from './board/BoardView.vue';
 import CompareDialog from './files/CompareDialog.vue';
 import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
@@ -15,6 +22,7 @@ import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
+import { useBoardStore } from './stores/board';
 import { useNotificationsStore } from './stores/notifications';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
@@ -31,6 +39,29 @@ const sync = useSyncStore();
 const workspace = useWorkspaceStore();
 const task = useTaskStore();
 const notifications = useNotificationsStore();
+const board = useBoardStore();
+/** На доске открыли карточку задачи — показываем её со ссылкой «Доска». */
+const boardTask = ref(false);
+watch(section, () => (boardTask.value = false));
+
+function openFromBoard(path: string): void {
+    workspace.select(path);
+    boardTask.value = true;
+}
+
+/** Переход из карточки: задача на доске остаётся на доске, документ — в разделе документов. */
+function openPath(path: string): void {
+    if (section.value === 'board' && path.startsWith('tasks/')) openFromBoard(path);
+    else {
+        section.value = 'docs';
+        workspace.select(path);
+    }
+}
+
+async function createFromBoard(title: string, status: string | undefined): Promise<void> {
+    const path = await board.create(title, status);
+    if (path && status === undefined) sync.notify(`Задача «${title.trim()}» создана в бэклоге`);
+}
 
 /** Автор уведомления: агент — по имени из конфига. */
 function actorName(actor: string): string {
@@ -41,6 +72,7 @@ function actorName(actor: string): string {
 
 function openNotification(item: AppNotification): void {
     notifications.markRead(item.id);
+    section.value = 'docs';
     workspace.select(item.open);
 }
 
@@ -68,9 +100,15 @@ onMounted(async () => {
     await notifications.refresh();
 });
 
-const breadcrumbs = computed(() =>
-    workspace.trail.length > 0 ? workspace.trail.map((node) => node.label) : ['Pixo Workspace'],
-);
+const breadcrumbs = computed(() => {
+    if (section.value === 'board' && !boardTask.value) {
+        const sprint = board.board.sprint;
+        return ['tasks', sprint ? `Спринт ${sprint.id}` : 'Доска'];
+    }
+    return workspace.trail.length > 0
+        ? workspace.trail.map((node) => node.label)
+        : ['Pixo Workspace'];
+});
 const openFile = computed(() => {
     const node = workspace.trail.at(-1);
     return node?.kind === 'file' ? node : null;
@@ -131,6 +169,8 @@ async function revertCompared(): Promise<void> {
 
 function openLink(target: string): void {
     if (!workspace.openLink(target)) sync.notify(`Нет файла «${target}»`);
+    else if (section.value === 'board' && !workspace.selected?.startsWith('tasks/'))
+        section.value = 'docs';
 }
 
 /** Команды `/` без готовой вставки. */
@@ -183,7 +223,7 @@ const syncTone = computed<SyncTone>(() => {
             />
         </template>
         <template
-            v-if="workspace.port"
+            v-if="workspace.port && section === 'docs'"
             #sidebar
         >
             <FileTree
@@ -239,8 +279,20 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
+        <BoardView
+            v-if="workspace.port && section === 'board' && !boardTask"
+            v-model:scope="board.scope"
+            v-model:filter="board.filter"
+            :board="board.board"
+            :epics="board.epics"
+            :targets="board.targets"
+            :score-label="`Балл приоритета ${frameworkLabel(board.prioritization)}`"
+            @move="board.move"
+            @open="openFromBoard"
+            @create="createFromBoard"
+        />
         <TaskView
-            v-if="openFile && task.card && !taskSource"
+            v-else-if="openFile && task.card && !taskSource"
             :card="task.card"
             :label="task.label"
             :status="task.status"
@@ -255,14 +307,16 @@ const syncTone = computed<SyncTone>(() => {
             :link-label="task.linkLabel"
             :members="task.members"
             :links="task.links"
+            :back="section === 'board' ? 'Доска' : null"
             @status="task.setStatus"
             @toggle="task.toggle"
             @comment="task.comment"
             @edit="task.editOwn"
             @remove="task.removeOwn"
-            @open="workspace.select"
+            @open="openPath"
             @open-link="openLink"
             @source="taskSource = true"
+            @back="boardTask = false"
         />
         <div
             v-else-if="openFile && workspace.openText !== null"
