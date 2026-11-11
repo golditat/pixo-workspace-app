@@ -5,9 +5,25 @@
     "private": true,
     "type": "module",
     "exports": {
-        ".": "./src/index.ts"
+        ".": "./src/index.ts",
+        "./node": "./src/node.ts",
+        "./bundle": "./scripts/bundle.ts"
     },
     "scripts": {
-        "typecheck": "tsc --noEmit -p tsconfig.json"
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "bundle": "node scripts/bundle.ts"
+    },
+    "bin": {
+        "pixo-workspace-mcp": "./dist/workspace-mcp.mjs"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "1.32.2",
+        "@pixo/core": "workspace:*",
+        "@pixo/policy": "workspace:*",
+        "@pixo/search": "workspace:*",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "esbuild": "^0.28.2"
     }
 }
