@@ -205,8 +205,7 @@ export function planImport(
         ];
         if (tags.length > 0) data.tags = tags;
         data.created = parseJiraDate(one(row, 'created'), mapping.offsetMinutes) ?? stamp;
-        data.updated =
-            parseJiraDate(one(row, 'updated'), mapping.offsetMinutes) ?? (data.created);
+        data.updated = parseJiraDate(one(row, 'updated'), mapping.offsetMinutes) ?? data.created;
         data.created_by = user(one(row, 'reporter')) ?? ctx.importer;
         data.external_id = key;
 

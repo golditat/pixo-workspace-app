@@ -199,6 +199,25 @@ importers:
         specifier: workspace:*
         version: link:../../fixtures
 
+  templates/workspace:
+    dependencies:
+      '@pixo/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@pixo/policy':
+        specifier: workspace:*
+        version: link:../../packages/policy
+    devDependencies:
+      '@pixo/fixtures':
+        specifier: workspace:*
+        version: link:../../fixtures
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+
 packages:
 
   '@antfu/install-pkg@2.1.0':

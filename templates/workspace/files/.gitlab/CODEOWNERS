@@ -1,0 +1,10 @@
+# Служебные файлы пространства утверждает админ (ТЗ, «Модель доступа»: уровень «Путь»).
+# В GitLab Premium с «Code owner approval» на ветке main это обязательное утверждение;
+# в GitLab Free файл подсказывает ревьюеров, а нарушения ловит policy-check:main.
+/workspace.yml {{ADMINS}}
+/access.yml {{ADMINS}}
+/agents/ {{ADMINS}}
+/.gitlab/ {{ADMINS}}
+/.gitlab-ci.yml {{ADMINS}}
+/.aiignore {{ADMINS}}
+/CLAUDE.md {{ADMINS}}

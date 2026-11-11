@@ -69,7 +69,8 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - **P-17** — PR #17 (`feat/P-17-task-list`, база — P-16).
 - **P-18** — PR #18 (`feat/P-18-import`, база — P-17). CI не запускался сам — помогло закрыть и открыть PR.
 - **P-19** — PR #19 (`feat/P-19-search`, база — P-18).
-- **P-20** — PR (`feat/P-20-policy`, база — P-19). Стек: после мёрджей — rebase на main.
+- **P-20** — PR #20 (`feat/P-20-policy`, база — P-19).
+- **P-21** — PR (`feat/P-21-workspace-template`, база — P-20). Стек: после мёрджей — rebase на main.
 - Tauri build на macOS в #15/#16 трижды отменён без шагов — вероятно, кончились минуты macOS в Actions.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
@@ -364,3 +365,21 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
   из `origin/<default>:.gitlab/pixo-policy.mjs`, не из MR. Пуш ветки отката — с `PIXO_BOT_TOKEN`.
 - `@pixo/policy` — без Node-зависимостей (для приложения); CI-часть — `@pixo/policy/node`.
 - Скрипт сборки — `.ts`, запускается `node` напрямую (Node 24 снимает типы сам).
+
+Решения P-21 (только GitLab; пользователь просил не спрашивать):
+
+- Шаблон — пакет `@pixo/workspace-template` в `templates/workspace` (`files/` как есть, плейсхолдеры
+  `{{…}}`, исключены из prettier). Первый спринт — `<год>-S01` с сегодняшнего дня, активный.
+- В репозиторий данных кладутся `.gitlab/pixo-policy.mjs` (сборка `@pixo/policy/bundle`) и
+  `.gitlab/schema/*.schema.json`; CODEOWNERS — `.gitlab/CODEOWNERS` (служебные пути → админы).
+- Тариф GitLab не известен — скрипт пробует возможности Premium (утверждение code owners, токены проекта)
+  и при отказе отмечает шаг `manual` с подсказкой (код выхода 3). На Free защита настроек — policy-check
+  (`review` в MR, MR с откатом при обходе в main).
+- Защита `main`: push — Developer+ (люди пушат напрямую — решение ТЗ), мёрдж — Maintainer, без force push.
+  Админы шаблона — Maintainer (у GitLab нет роли «admin» проекта, Owner на gitlab.com — у группы).
+- Шаблон ставится только в пустой проект — чужие данные не трогаются. Токен — только из `GITLAB_TOKEN`
+  (не в аргументах), в ошибках вырезается.
+- Встроенные агенты (`templates/workspace/agents`) — с задачами агентов. Экран «первого запуска» в
+  приложении (M1 п. 1) — не эта задача.
+- Запуск — `pnpm workspace:new …` (tsx: Node без расширений в импортах TS не грузит; `pnpm create`
+  занято самим pnpm).

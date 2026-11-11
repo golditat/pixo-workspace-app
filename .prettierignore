@@ -16,3 +16,6 @@ packages/core/tests/fixtures/
 
 # Демо-репозиторий данных — файлы как есть, их сверяют байт-в-байт.
 fixtures/workspace-demo/
+
+# Файлы шаблона пространства — как есть (плейсхолдеры {{…}}, выравнивание YAML).
+templates/workspace/files/

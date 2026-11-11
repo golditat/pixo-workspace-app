@@ -12,7 +12,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 
 import { currentIdentity } from '../identity';
-import { proposalBranch,propose } from '../import/propose';
+import { proposalBranch, propose } from '../import/propose';
 import { DemoGit, demoScenario } from '../sync/demo-git';
 import { TauriGit } from '../sync/tauri-git';
 import { LAST_SYNC_KEY, loadWorkspaceConfig } from '../sync/workspace-config';
