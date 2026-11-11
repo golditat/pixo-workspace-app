@@ -37,6 +37,7 @@ import SettingsNav from './settings/SettingsNav.vue';
 import NewSprintDialog from './sprints/NewSprintDialog.vue';
 import SprintView from './sprints/SprintView.vue';
 import { useAccessStore } from './stores/access';
+import { useAgentStore } from './stores/agent';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
@@ -62,6 +63,11 @@ const task = useTaskStore();
 const notifications = useNotificationsStore();
 const board = useBoardStore();
 const backlog = useBacklogStore();
+const agent = useAgentStore();
+// Агенты ищутся при первом открытии бэклога.
+watch(section, (next) => {
+    if (next === 'backlog' && !agent.detected) void agent.detect();
+});
 const sprints = useSprintStore();
 const list = useListStore();
 const importer = useImportStore();
@@ -190,6 +196,18 @@ async function closeSprint(moveTo: string | null, startNext: boolean): Promise<v
 async function assembleSprint(id: string, paths: string[]): Promise<void> {
     const warning = await sprints.assemble(id, paths);
     sync.notify(warning ?? `В спринт ${id} добавлено задач: ${paths.length}`);
+}
+
+async function suggestEstimates(): Promise<void> {
+    const message = await backlog.suggest();
+    if (message) sync.notify(message);
+}
+async function confirmEstimates(): Promise<void> {
+    const count = await backlog.confirmAll();
+    if (count > 0)
+        sync.notify(
+            `Оценки ИИ подтверждены в ${count} ${plural(count, 'задаче', 'задачах', 'задачах')}`,
+        );
 }
 
 async function switchFramework(next: Exclude<Framework, 'custom'>): Promise<void> {
@@ -555,12 +573,23 @@ const syncTone = computed<SyncTone>(() => {
             :formula="formulaText(backlog.config)"
             :epics="backlog.epics"
             :can-edit="backlog.canEdit"
+            :ai="{
+                count: backlog.aiCount,
+                candidates: backlog.candidates.length,
+                agents: agent.installed,
+                agent: agent.kind,
+                busy: backlog.estimating,
+                reasons: backlog.aiReasons,
+            }"
             @open="openFromBoard"
             @value="backlog.setValue"
             @pin="backlog.pin"
             @unpin="backlog.unpin"
             @framework="switchFramework"
             @assemble="assembleSprint"
+            @suggest="suggestEstimates"
+            @confirm-all="confirmEstimates"
+            @agent="agent.choose"
         />
         <SprintView
             v-else-if="openFile && sprints.sprint && !taskSource"

@@ -1,20 +1,32 @@
 <script setup lang="ts">
 import {
+    AGENT_LABELS,
+    type AgentKind,
     type Backlog,
     type BacklogRow,
     formatScore,
     formatScoreValue,
     type Framework,
     parseScoreInput,
+    plural,
     type ScoreFieldInfo,
 } from '@pixo/core';
 import { CircleAlert, Lock, Pin, PinOff, Sparkles } from 'lucide-vue-next';
 import { computed, nextTick, ref } from 'vue';
 
-import { PxBanner, PxButton, PxChip, PxIconButton, PxInput, PxModal, PxPopover } from '../ui';
+import {
+    PxBanner,
+    PxButton,
+    PxChip,
+    PxIconButton,
+    PxInput,
+    PxModal,
+    PxPopover,
+    PxSpinner,
+} from '../ui';
 
 // Бэклог (экран 5, M6): очередь по формуле, граница спринта, правка критериев в ячейке, закрепление.
-const { backlog, columns, framework, formula, epics, canEdit } = defineProps<{
+const { backlog, columns, framework, formula, epics, canEdit, ai } = defineProps<{
     backlog: Backlog;
     columns: ScoreFieldInfo[];
     framework: Framework;
@@ -22,6 +34,15 @@ const { backlog, columns, framework, formula, epics, canEdit } = defineProps<{
     formula: string;
     epics: { id: string; label: string }[];
     canEdit: boolean;
+    /** Оценки от ИИ через локального агента (P-29). */
+    ai: {
+        count: number;
+        candidates: number;
+        agents: AgentKind[];
+        agent: AgentKind | null;
+        busy: boolean;
+        reasons: { task: string; reason: string; similar: string[] }[];
+    };
 }>();
 
 const emit = defineEmits<{
@@ -31,7 +52,17 @@ const emit = defineEmits<{
     unpin: [path: string];
     framework: [framework: Exclude<Framework, 'custom'>];
     assemble: [sprint: string, paths: string[]];
+    suggest: [];
+    confirmAll: [];
+    agent: [kind: AgentKind];
 }>();
+
+const showReasons = ref(false);
+const aiTitle = computed(() =>
+    ai.count > 0
+        ? `${ai.count} ${plural(ai.count, 'оценка', 'оценки', 'оценок')} от ИИ`
+        : 'Оценки от ИИ',
+);
 
 const epic = defineModel<string | null>('epic', { required: true });
 
@@ -550,6 +581,117 @@ const warnings = computed(() =>
                     </PxPopover>
                 </section>
                 <section
+                    class="backlog__card backlog__card--ai"
+                    aria-labelledby="backlog-ai"
+                >
+                    <div class="backlog__ai-head">
+                        <span class="backlog__ai-icon">
+                            <Sparkles
+                                :size="16"
+                                :stroke-width="1.8"
+                                aria-hidden="true"
+                            />
+                        </span>
+                        <h2
+                            id="backlog-ai"
+                            class="backlog__card-title"
+                        >
+                            {{ aiTitle }}
+                        </h2>
+                    </div>
+                    <span
+                        v-if="ai.count > 0"
+                        class="backlog__text"
+                    >
+                        Отмечены в таблице. Агент сравнил задачи с похожими закрытыми и
+                        спецификациями. Подтвердите или поправьте значения в ячейках — до этого они
+                        помечены как оценки ИИ.
+                    </span>
+                    <span
+                        v-else-if="ai.agents.length > 0"
+                        class="backlog__text"
+                    >
+                        {{ AGENT_LABELS[ai.agent ?? 'claude'] }} оценит задачи без оценок ({{
+                            ai.candidates
+                        }}): прочитает их, спецификации и похожие закрытые задачи.
+                    </span>
+                    <span
+                        v-if="ai.agents.length === 0"
+                        class="backlog__text"
+                    >
+                        Оценки делает ваш локальный агент — установите Claude Code, Codex CLI или
+                        Gemini CLI.
+                    </span>
+                    <div
+                        v-if="canEdit"
+                        class="backlog__ai-actions"
+                    >
+                        <PxButton
+                            v-if="ai.agents.length > 0"
+                            variant="secondary"
+                            :disabled="ai.busy || ai.candidates === 0"
+                            @click="emit('suggest')"
+                        >
+                            <template
+                                v-if="ai.busy"
+                                #icon
+                            >
+                                <PxSpinner />
+                            </template>
+                            {{ ai.busy ? 'Агент думает…' : 'Предложить оценки' }}
+                        </PxButton>
+                        <PxButton
+                            v-if="ai.count > 0"
+                            variant="secondary"
+                            @click="emit('confirmAll')"
+                        >
+                            Подтвердить все
+                        </PxButton>
+                        <PxButton
+                            v-if="ai.reasons.length > 0"
+                            variant="ghost"
+                            :aria-expanded="showReasons"
+                            @click="showReasons = !showReasons"
+                        >
+                            Почему так
+                        </PxButton>
+                    </div>
+                    <ul
+                        v-if="showReasons && ai.reasons.length > 0"
+                        class="backlog__reasons"
+                    >
+                        <li
+                            v-for="item in ai.reasons"
+                            :key="item.task"
+                        >
+                            <strong>{{ item.task }}</strong> — {{ item.reason }}
+                            <template v-if="item.similar.length > 0">
+                                Похожие: {{ item.similar.join(', ') }}.
+                            </template>
+                        </li>
+                    </ul>
+                    <PxPopover
+                        v-if="canEdit && ai.agents.length > 1"
+                        :label="`Агент: ${AGENT_LABELS[ai.agent ?? 'claude']}`"
+                    >
+                        <template #default="{ close }">
+                            <button
+                                v-for="kind in ai.agents"
+                                :key="kind"
+                                type="button"
+                                class="backlog__menu-item"
+                                :aria-pressed="kind === ai.agent"
+                                @click="
+                                    emit('agent', kind);
+                                    close();
+                                "
+                            >
+                                {{ AGENT_LABELS[kind] }}
+                            </button>
+                        </template>
+                    </PxPopover>
+                </section>
+                <section
                     v-if="dependencyNote"
                     class="backlog__card backlog__card--warning"
                 >
@@ -945,6 +1087,46 @@ const warnings = computed(() =>
 .backlog__menu-item:hover,
 .backlog__menu-item:focus-visible {
     background: var(--surface-subtle);
+}
+
+.backlog__card--ai {
+    gap: var(--space-12);
+    background: var(--primary-tint);
+    border-color: var(--primary-soft);
+}
+
+.backlog__ai-head {
+    display: flex;
+    gap: var(--space-10);
+    align-items: center;
+}
+
+.backlog__ai-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--space-32);
+    height: var(--space-32);
+    color: var(--on-primary);
+    background: var(--primary);
+    border-radius: var(--radius-pill);
+}
+
+.backlog__ai-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+}
+
+.backlog__reasons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding-left: var(--space-20);
+    margin: 0;
+    font: var(--text-small);
+    color: var(--text-2);
 }
 
 .backlog__card--warning {

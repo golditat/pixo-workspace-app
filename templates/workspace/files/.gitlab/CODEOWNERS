@@ -8,3 +8,5 @@
 /.gitlab-ci.yml {{ADMINS}}
 /.aiignore {{ADMINS}}
 /CLAUDE.md {{ADMINS}}
+/.pixo/ {{ADMINS}}
+/.claude/ {{ADMINS}}

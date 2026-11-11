@@ -145,3 +145,49 @@ test('карточка задачи из бэклога и назад', async ({
         .click();
     await expect(page.getByRole('heading', { level: 1, name: 'Бэклог' })).toBeVisible();
 });
+
+test('оценки от ИИ: агент предлагает, значения с искрой, «Подтвердить все» снимает source', async ({
+    page,
+}) => {
+    await openBacklog(page);
+    const ai = page.getByRole('region', { name: /от ИИ$/ });
+    await expect(ai.getByRole('heading', { name: '4 оценки от ИИ' })).toBeVisible();
+    await ai.getByRole('button', { name: 'Предложить оценки' }).click();
+    await expect(page.getByText(/Агент предложил оценок: 11/)).toBeVisible();
+    await expect(ai.getByRole('heading', { name: '15 оценок от ИИ' })).toBeVisible();
+
+    // Промпт: задачи без оценок, критерии и запрет .aiignore.
+    const job = await page.evaluate(() => {
+        const agent = (
+            window as unknown as {
+                __pixoAgent: { lastJob: { prompt: string; deny: string[] } };
+            }
+        ).__pixoAgent;
+        return agent.lastJob;
+    });
+    expect(job.prompt).toContain('### TASK-0158 — Обновление библиотеки шифрования');
+    expect(job.prompt).toContain('Оценить: reach, impact, confidence');
+    expect(job.deny).toContain('finance/**');
+
+    expect(await read(page, 'tasks/TASK-0144.md')).toContain('reach: { value: 1, source: ai }');
+    await expect(
+        row(page, 'TASK-0144').getByTitle('Оценку предложил ИИ, ждёт подтверждения'),
+    ).toHaveCount(4);
+
+    await ai.getByRole('button', { name: 'Почему так' }).click();
+    await expect(ai.getByText('Демо-оценка для TASK-0144.')).toBeVisible();
+
+    await ai.getByRole('button', { name: 'Подтвердить все' }).click();
+    await expect(ai.getByRole('heading', { name: 'Оценки от ИИ' })).toBeVisible();
+    await expect(queue(page).getByTitle('Оценку предложил ИИ, ждёт подтверждения')).toHaveCount(0);
+    const text = await read(page, 'tasks/TASK-0142.md');
+    expect(text).toContain('confidence: 0.8\n');
+    expect(text).not.toContain('source: ai');
+});
+
+test('оценки от ИИ без установленного агента — подсказка', async ({ page }) => {
+    await page.goto('/?agent=none');
+    await page.getByRole('button', { name: 'Бэклог', exact: true }).click();
+    await expect(page.getByText(/установите Claude Code, Codex CLI или Gemini CLI/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Предложить оценки' })).toHaveCount(0);
+});
