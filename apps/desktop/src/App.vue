@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { plural, type SlashCommand, type TreeNode } from '@pixo/core';
-import { FileText } from 'lucide-vue-next';
+import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
 import CompareDialog from './files/CompareDialog.vue';
@@ -14,17 +14,28 @@ import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
 import { useSyncStore } from './stores/sync';
+import { useTaskStore } from './stores/task';
 import { useWorkspaceStore } from './stores/workspace';
 import ConflictDialog from './sync/ConflictDialog.vue';
 import type { SyncTone } from './sync/types';
 import { loadWorkspaceConfig } from './sync/workspace-config';
-import { PxBanner, PxEmptyState } from './ui';
+import TaskView from './tasks/TaskView.vue';
+import { PxBanner, PxButton, PxEmptyState } from './ui';
 
 const section = ref<SectionId>('docs');
 const query = ref('');
 
 const sync = useSyncStore();
 const workspace = useWorkspaceStore();
+const task = useTaskStore();
+/** Задача открыта исходником в редакторе вместо карточки; сбрасывается при смене файла. */
+const taskSource = ref(false);
+watch(
+    () => workspace.selected,
+    () => (taskSource.value = false),
+);
+/** Логин для авторства комментариев и задач; без подключения — гость. */
+const login = () => loadWorkspaceConfig()?.login ?? 'guest';
 onMounted(async () => {
     sync.start();
     // Правка файлов из дерева — коммит по бездействию и счётчик на кнопке синхронизации.
@@ -109,10 +120,7 @@ async function runCommand(
     replace: (insert: string) => void,
 ): Promise<void> {
     if (command.id === 'task-from-selection') {
-        const link = await workspace.createTaskFromSelection(
-            selection,
-            loadWorkspaceConfig()?.login ?? 'guest',
-        );
+        const link = await workspace.createTaskFromSelection(selection, login());
         if (link) replace(link);
         else sync.notify('Выделите текст будущей задачи — хотя бы три символа');
     } else if (command.id === 'artifact') {
@@ -201,10 +209,50 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
+        <TaskView
+            v-if="openFile && task.card && !taskSource"
+            :card="task.card"
+            :label="task.label"
+            :status="task.status"
+            :steps="task.steps"
+            :criteria="task.criteria"
+            :sprint-days-left="task.sprintDaysLeft"
+            :due="task.due"
+            :epic="task.epic"
+            :documents="task.documents"
+            :blockers="task.blockers"
+            :activity="task.activity"
+            :link-label="task.linkLabel"
+            @status="task.setStatus"
+            @toggle="task.toggle"
+            @comment="(body) => task.comment(body, login())"
+            @open="workspace.select"
+            @open-link="openLink"
+            @source="taskSource = true"
+        />
         <div
-            v-if="openFile && workspace.openText !== null"
+            v-else-if="openFile && workspace.openText !== null"
             class="app__document"
         >
+            <div
+                v-if="task.card"
+                class="app__back"
+            >
+                <PxButton
+                    variant="ghost"
+                    size="sm"
+                    @click="taskSource = false"
+                >
+                    <template #icon>
+                        <ChevronLeft
+                            :size="16"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    Карточка задачи
+                </PxButton>
+            </div>
             <DocumentView
                 :path="openFile.path"
                 :text="workspace.openText"
@@ -273,11 +321,16 @@ const syncTone = computed<SyncTone>(() => {
 <style scoped>
 .app__document {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-24);
     align-items: flex-start;
 }
 
-.app__document > :first-child {
+.app__back {
+    flex: 0 0 100%;
+}
+
+.app__document > .document-view {
     flex: 1 1 0;
     min-width: 0;
 }

@@ -397,6 +397,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         lastRewrite,
         members,
         statuses,
+        agentNames,
         history,
         linkedTasks,
         backlinkItems,

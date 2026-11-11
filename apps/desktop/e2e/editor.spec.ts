@@ -36,7 +36,11 @@ test('критерий: файл, не тронутый человеком, не
     await radio.getByRole('radio', { name: 'Просмотр' }).click();
     await open(page, 'Расчёт комиссии', 'Словарь терминов');
     await tree(page).getByText('tasks', { exact: true }).click();
-    await open(page, 'TASK-0142 · Выплаты исполнителям через СБП');
+    await tree(page).getByText('TASK-0142 · Выплаты исполнителям через СБП').click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    // Карточка задачи и её исходник тоже ничего не пишут.
+    await page.getByRole('button', { name: 'Markdown' }).click();
+    await expect(page.locator('.cm-content')).toBeVisible();
     // Дольше автосохранения (500 мс).
     await page.waitForTimeout(800);
     expect(await writes(page)).toEqual({});
