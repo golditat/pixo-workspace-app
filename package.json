@@ -21,7 +21,8 @@
         "fixtures:large": "pnpm --filter @pixo/fixtures large",
         "format": "prettier --write .",
         "test:e2e": "pnpm --filter @pixo/desktop test:e2e",
-        "workspace:new": "pnpm --silent --filter @pixo/workspace-template space"
+        "workspace:new": "pnpm --silent --filter @pixo/workspace-template space",
+        "release:mac": "pnpm --filter @pixo/desktop release:mac"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.5",

@@ -206,3 +206,60 @@ fn gitlab_call_get_post_and_errors() {
     assert!(gitlab_call(&url, &token, "GET", "/projects/p%2Fq/html", None).is_err());
     assert!(gitlab_call(&url, &token, "DELETE", "/x", None).is_err());
 }
+
+#[test]
+fn current_user_and_member_projects() {
+    use pixo_workspace_lib::hosting::{current_user, member_projects};
+    let mut server = Server::new();
+    server
+        .mock("GET", "/user")
+        .with_body(r#"{"username":"margarita-p","name":"Маргарита П.","commit_email":"m@pixo.example","email":"x@y"}"#)
+        .create();
+    server
+        .mock("GET", Matcher::Regex(r"^/projects\?membership=true.*search=pixo%20know$".into()))
+        .with_body(r#"[{"path_with_namespace":"pixo_pro/knowledge","name":"knowledge","http_url_to_repo":"https://gitlab.com/pixo_pro/knowledge.git"},{"broken":true}]"#)
+        .create();
+    let token = Secret::new("glpat-x");
+    let user = current_user(&server.url(), &token).unwrap();
+    assert_eq!(
+        (user.login.as_str(), user.name.as_str(), user.email.as_str()),
+        ("margarita-p", "Маргарита П.", "m@pixo.example")
+    );
+    let projects = member_projects(&server.url(), &token, "pixo know;&").unwrap();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].path, "pixo_pro/knowledge");
+
+    let mut bare = Server::new();
+    bare.mock("GET", "/user")
+        .with_body(r#"{"username":"ivan"}"#)
+        .create();
+    let user = current_user(&bare.url(), &token).unwrap();
+    assert_eq!(
+        (user.name.as_str(), user.email.as_str()),
+        ("ivan", "ivan@users.noreply.gitlab.com")
+    );
+    let mut empty = Server::new();
+    empty.mock("GET", "/user").with_body(r#"{}"#).create();
+    assert!(current_user(&empty.url(), &token).is_err());
+}
+
+#[test]
+fn provider_without_oauth_has_no_device_flow() {
+    use pixo_workspace_lib::auth::DeviceFlow;
+    use pixo_workspace_lib::error::Error;
+    use pixo_workspace_lib::keychain::MemoryStore;
+    let provider = Provider::without_oauth(HostKind::Gitlab, Some("https://gitlab.example/"));
+    assert_eq!(provider.base_url, "https://gitlab.example");
+    assert_eq!(provider.account(), "gitlab.example");
+    assert!(!provider.has_oauth());
+    assert_eq!(
+        Provider::without_oauth(HostKind::Github, None).base_url,
+        "https://github.com"
+    );
+    let store = MemoryStore::default();
+    assert!(matches!(
+        DeviceFlow::new(provider, &store).start(),
+        Err(Error::NotConfigured("GitLab"))
+    ));
+    assert!(Provider::gitlab(None, Some("client")).unwrap().has_oauth());
+}

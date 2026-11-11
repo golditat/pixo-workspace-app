@@ -1,7 +1,7 @@
 {
     "$schema": "https://schema.tauri.app/config/2",
     "productName": "Pixo Workspace",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "identifier": "pro.pixo.workspace",
     "build": {
         "beforeDevCommand": "pnpm dev",
@@ -33,5 +33,16 @@
             "icons/icon.icns",
             "icons/icon.ico"
         ]
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ2MEU5NjU1NTlGMjgxMzEKUldReGdmSlpWWllPUnNvUWF1SVMvRU5Vby9FZEp4K28wQllwbWl6QWx0bGJ0cm1zdEl6bWd1dHgK",
+            "endpoints": [
+                "https://gitlab.com/api/v4/projects/pixo_pro%2Fworkspace-releases/packages/generic/pixo-workspace/latest/latest.json"
+            ],
+            "windows": {
+                "installMode": "passive"
+            }
+        }
     }
 }

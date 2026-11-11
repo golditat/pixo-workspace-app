@@ -67,6 +67,26 @@ impl Provider {
         })
     }
 
+    /// Хостинг без OAuth-приложения: вход токеном доступа, git и API работают так же
+    /// (device flow без `client_id` недоступен).
+    pub fn without_oauth(kind: HostKind, base_url: Option<&str>) -> Self {
+        let default = match kind {
+            HostKind::Gitlab => "https://gitlab.com",
+            HostKind::Github => "https://github.com",
+        };
+        Self {
+            kind,
+            base_url: base_url.unwrap_or(default).trim_end_matches('/').to_owned(),
+            client_id: String::new(),
+            scopes: String::new(),
+        }
+    }
+
+    /// Есть ли OAuth-приложение (device flow).
+    pub fn has_oauth(&self) -> bool {
+        !self.client_id.is_empty()
+    }
+
     /// Учётная запись в keychain — хост без схемы: `gitlab.com`.
     pub fn account(&self) -> String {
         self.base_url
@@ -162,6 +182,12 @@ impl<'a> DeviceFlow<'a> {
 
     /// Шаг 1: получить код для человека.
     pub fn start(&self) -> Result<DeviceCode> {
+        if !self.provider.has_oauth() {
+            return Err(Error::NotConfigured(match self.provider.kind {
+                HostKind::Gitlab => "GitLab",
+                HostKind::Github => "GitHub",
+            }));
+        }
         let mut response = self
             .agent
             .post(&self.provider.device_code_url())

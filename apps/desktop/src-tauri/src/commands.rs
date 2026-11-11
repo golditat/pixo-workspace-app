@@ -36,12 +36,64 @@ pub struct Host {
 }
 
 impl Host {
+    /// Хостинг с OAuth-приложением (device flow); без `client_id` — только по токену доступа.
     fn provider(&self) -> Result<Provider> {
-        match self.kind {
+        let configured = match self.kind {
             HostKind::Gitlab => Provider::gitlab(self.base_url.as_deref(), None),
             HostKind::Github => Provider::github(self.base_url.as_deref(), None),
+        };
+        match configured {
+            Err(Error::NotConfigured(_)) => Ok(Provider::without_oauth(self.kind, self.base_url.as_deref())),
+            other => other,
         }
     }
+}
+
+/// Можно ли войти через OAuth (device flow); иначе — токеном доступа.
+#[tauri::command]
+pub fn auth_oauth_available(host: Host) -> Result<bool> {
+    Ok(host.provider()?.has_oauth())
+}
+
+/// Вход токеном доступа: проверяем на хостинге, сохраняем только в keychain.
+#[tauri::command]
+pub async fn auth_token(
+    host: Host,
+    token: crate::secret::Secret,
+    state: State<'_, AppState>,
+) -> Result<crate::hosting::HostingUser> {
+    let provider = host.provider()?;
+    let store = state.store.clone();
+    blocking(move || {
+        let user = crate::hosting::current_user(&crate::hosting::api_base(&provider), &token)?;
+        store.set(&provider.account(), &token)?;
+        Ok(user)
+    })
+    .await
+}
+
+/// Кто вошёл (по токену из keychain).
+#[tauri::command]
+pub async fn auth_user(host: Host, state: State<'_, AppState>) -> Result<crate::hosting::HostingUser> {
+    let provider = host.provider()?;
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || crate::hosting::current_user(&crate::hosting::api_base(&provider), &credentials.token))
+        .await
+}
+
+/// Проекты, где человек участник, — выбор репозитория данных при подключении.
+#[tauri::command]
+pub async fn hosting_projects(
+    host: Host,
+    search: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::hosting::HostingProject>> {
+    let provider = host.provider()?;
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || {
+        crate::hosting::member_projects(&crate::hosting::api_base(&provider), &credentials.token, &search)
+    })
+    .await
 }
 
 /// То, что видит человек при входе.
