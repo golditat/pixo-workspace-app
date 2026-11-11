@@ -3,6 +3,7 @@ import { dataFormatFor } from '../format/files';
 import { fieldOrderFor } from '../format/files';
 import { parseMarkdown, serializeMarkdown } from '../format/markdown';
 import { parseYaml, serializeYaml } from '../format/yaml';
+import { detectFileKind } from '../schema/files';
 import { type BodyChoice, type BodyConflict, mergeBody } from './body';
 import { type FieldConflict, mergeValues, type Side } from './values';
 
@@ -103,6 +104,9 @@ export function mergeFile(
     if (ours === base) return { path, status: 'clean', text: theirs };
     if (theirs === base) return { path, status: 'clean', text: ours };
     if (ours === null || theirs === null) return wholeConflict(path, ours, theirs, choices);
+    // Обе стороны добавили задачу с одним номером — это разные задачи, сливать их нельзя.
+    if (base === null && detectFileKind(path) === 'task')
+        return wholeConflict(path, ours, theirs, choices);
     const format = dataFormatFor(path);
     if (format === 'markdown') return mergeMarkdown(path, base ?? '', ours, theirs, choices);
     if (format === 'yaml') return mergeYamlFile(path, base ?? '', ours, theirs, choices);

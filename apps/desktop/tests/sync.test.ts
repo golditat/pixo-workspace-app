@@ -103,6 +103,22 @@ describe('store синхронизации', () => {
     });
 });
 
+describe('уведомления о номерах', () => {
+    it('копятся и закрываются по одному', async () => {
+        const store = useSyncStore();
+        const git = new DemoGit();
+        await git.writeWork(
+            'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md',
+            '---\nid: null\ntitle: Новая\n---\n',
+        );
+        store.start(git);
+        await store.sync();
+        expect(store.notices).toEqual(['Новая задача получила номер TASK-0143']);
+        store.dismissNotice(0);
+        expect(store.notices).toEqual([]);
+    });
+});
+
 describe('откуда берётся git', () => {
     it('в браузере — демо со сценарием из адреса', () => {
         expect(createGit()).toBeInstanceOf(DemoGit);

@@ -3,6 +3,8 @@ import {
     commitPending,
     type FileConflict,
     type GitPort,
+    type Numbered,
+    type Renumbered,
     runSync,
     type SyncHooks,
     type SyncResult,
@@ -46,6 +48,8 @@ export interface SyncState {
     conflicts: FileConflict[];
     /** Причина отказа или текст ошибки (phase = rejected | error). */
     message: string | null;
+    /** Уведомления последней синхронизации: номера черновиков, перенумерация. */
+    notices: string[];
 }
 
 export interface SyncControllerOptions {
@@ -103,6 +107,7 @@ export class SyncController {
             conflictPaths: [],
             conflicts: [],
             message: null,
+            notices: [],
         };
     }
 
@@ -190,6 +195,7 @@ export class SyncController {
                         pending,
                         conflictPaths: [],
                         conflicts: [],
+                        notices: syncNotices(result.numbered ?? [], result.renumbered ?? []),
                     });
                     break;
                 case 'offline':
@@ -228,6 +234,17 @@ export class SyncController {
         if (this.idleTimer !== null) this.clock.clearTimeout(this.idleTimer);
         this.idleTimer = null;
     }
+}
+
+/** Тексты уведомлений о номерах черновиков (M1: перенумерация — с уведомлением). */
+export function syncNotices(numbered: Numbered[], renumbered: Renumbered[]): string[] {
+    const moved = new Set(renumbered.map((r) => r.draft));
+    return [
+        ...renumbered.map((r) => `Номер ${r.from} оказался занят — задача получила ${r.to}`),
+        ...numbered
+            .filter((n) => !moved.has(n.draft))
+            .map((n) => `Новая задача получила номер ${n.id}`),
+    ];
 }
 
 function errorText(error: unknown): string {

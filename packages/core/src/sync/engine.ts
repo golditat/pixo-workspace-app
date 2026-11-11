@@ -1,4 +1,5 @@
 import { type FileChoices, mergeFile, type MergeOutcome } from '../merge/file';
+import { draftUlid, planDraftNumbering, taskPrefixOf } from '../tasks/numbering';
 import { commitMessage, describeChange } from './message';
 
 export type ChangeState = 'added' | 'modified' | 'deleted';
@@ -62,6 +63,14 @@ export interface GitPort {
     /** Rebase на `origin/main`; конфликт в файле из `resolutions` решается готовым текстом. */
     rebase(resolutions?: Resolutions): Promise<RebaseResult>;
     push(): Promise<PushResult>;
+    /** Хэш вершины локальной ветки; `null` — коммитов ещё нет. */
+    head(): Promise<string | null>;
+    /** Вернуть локальную ветку и рабочую копию к коммиту (откат нумерации после отказа push). */
+    resetHard(commit: string): Promise<void>;
+    /** Файлы рабочей копии под каталогом (`''` — все), пути через `/`, без `.git`. */
+    list(dir: string): Promise<string[]>;
+    /** Записать файл в рабочую копию; `null` — удалить. */
+    writeWork(path: string, text: string | null): Promise<void>;
 }
 
 /**
@@ -84,7 +93,13 @@ export interface SyncOptions {
 }
 
 export type SyncResult =
-    | { kind: 'synced'; commits: number; pushed: boolean }
+    | {
+          kind: 'synced';
+          commits: number;
+          pushed: boolean;
+          numbered?: Numbered[];
+          renumbered?: Renumbered[];
+      }
     | { kind: 'offline'; commits: number }
     | { kind: 'conflict'; commits: number; files: FileConflict[] }
     | { kind: 'rejected'; commits: number; reason: string };
@@ -112,6 +127,9 @@ export async function runSync(git: GitPort, options: SyncOptions): Promise<SyncR
     const commits = await commitPending(git, options.clientVersion);
     const attempts = options.maxPushAttempts ?? 3;
     let lastReason = 'non-fast-forward';
+    // Номера, выданные на прошлой попытке: если на этой выйдут другие — человеку уведомление.
+    const earlier = new Map<string, string>();
+    const renumbered: Renumbered[] = [];
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
         try {
             await git.fetch();
@@ -122,22 +140,98 @@ export async function runSync(git: GitPort, options: SyncOptions): Promise<SyncR
         const rebase = await rebaseWithMerge(git, options.choices ?? {});
         if (rebase.kind === 'conflict') return { kind: 'conflict', commits, files: rebase.files };
         await options.hooks?.afterRebase?.(git);
+
+        // Черновики получают номера на свежем origin/main; если push не пройдёт — откат к отметке.
+        const mark = await git.head();
+        const numbered = await numberDrafts(git, options.clientVersion);
+        for (const item of numbered) {
+            const before = earlier.get(item.draft);
+            if (before !== undefined && before !== item.id) {
+                renumbered.push({ draft: item.draft, from: before, to: item.id });
+            }
+            earlier.set(item.draft, item.id);
+        }
+        const undo = async () => {
+            if (numbered.length > 0 && mark !== null) await git.resetHard(mark);
+        };
+
         const blocked = (await options.hooks?.beforePush?.(git)) ?? null;
-        if (blocked !== null) return { kind: 'rejected', commits, reason: blocked };
-        if ((await git.status()).ahead === 0) return { kind: 'synced', commits, pushed: false };
+        if (blocked !== null) {
+            await undo();
+            return { kind: 'rejected', commits, reason: blocked };
+        }
+        if ((await git.status()).ahead === 0) {
+            return { kind: 'synced', commits, pushed: false, ...numbering([], renumbered) };
+        }
         let push: PushResult;
         try {
             push = await git.push();
         } catch (error) {
+            await undo();
             if (error instanceof OfflineError) return { kind: 'offline', commits };
             throw error;
         }
-        if (push.kind === 'pushed') return { kind: 'synced', commits, pushed: true };
+        if (push.kind === 'pushed') {
+            const ids = numbered.map(({ draft, id }) => ({ draft, id }));
+            return { kind: 'synced', commits, pushed: true, ...numbering(ids, renumbered) };
+        }
+        await undo();
         if (push.reason !== 'non-fast-forward')
             return { kind: 'rejected', commits, reason: push.reason };
         lastReason = push.reason;
     }
     return { kind: 'rejected', commits, reason: lastReason };
+}
+
+/** Поля результата о номерах — только если что-то было, чтобы результат оставался коротким. */
+function numbering(numbered: Numbered[], renumbered: Renumbered[]) {
+    return {
+        ...(numbered.length > 0 ? { numbered } : {}),
+        ...(renumbered.length > 0 ? { renumbered } : {}),
+    };
+}
+
+/** Номер, выданный черновику при отправке. */
+export interface Numbered {
+    draft: string;
+    id: string;
+}
+
+/** Номер оказался занят чужой задачей — черновик получил следующий свободный. */
+export interface Renumbered {
+    draft: string;
+    from: string;
+    to: string;
+}
+
+/**
+ * Даёт номера всем черновикам рабочей копии: файл переименовывается в `tasks/<ID>.md`, `id`
+ * проставляется, ссылки `[[draft:<ulid>]]` переписываются во всех файлах. Один коммит на черновик.
+ */
+export async function numberDrafts(
+    git: GitPort,
+    clientVersion: string,
+): Promise<(Numbered & { path: string })[]> {
+    const paths = await git.list('');
+    if (!paths.some((path) => draftUlid(path) !== null)) return [];
+    const prefix = taskPrefixOf(await git.readWork('workspace.yml'));
+    const files = new Map<string, string>();
+    for (const path of paths) {
+        if (!path.endsWith('.md')) {
+            files.set(path, '');
+            continue;
+        }
+        files.set(path, (await git.readWork(path)) ?? '');
+    }
+    const plan = planDraftNumbering(files, prefix);
+    for (const step of plan) {
+        await git.writeWork(step.path, step.text);
+        await git.writeWork(step.draft, null);
+        for (const [path, text] of Object.entries(step.rewrites)) await git.writeWork(path, text);
+        const changed = [step.path, step.draft, ...Object.keys(step.rewrites)];
+        await git.commit(changed, commitMessage(`task(${step.id}): create`, clientVersion));
+    }
+    return plan.map(({ draft, id, path }) => ({ draft, id, path }));
 }
 
 /** Сколько раз подряд rebase может упереться в новые конфликтующие файлы. */

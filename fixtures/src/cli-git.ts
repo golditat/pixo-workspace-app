@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { devNull } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import type {
     ChangedFile,
@@ -105,6 +105,43 @@ export class CliGit implements GitPort {
         } catch (error) {
             return Promise.reject(new OfflineError(String(error)));
         }
+    }
+
+    head(): Promise<string | null> {
+        try {
+            return Promise.resolve(this.git('rev-parse', 'HEAD'));
+        } catch {
+            return Promise.resolve(null);
+        }
+    }
+
+    resetHard(commit: string): Promise<void> {
+        this.git('reset', '--quiet', '--hard', commit);
+        return Promise.resolve();
+    }
+
+    list(dir: string): Promise<string[]> {
+        const out = this.git(
+            'ls-files',
+            '-z',
+            '--cached',
+            '--others',
+            '--exclude-standard',
+            '--',
+            dir === '' ? '.' : dir,
+        );
+        const files = out.split('\0').filter((path) => path && existsSync(join(this.dir, path)));
+        return Promise.resolve([...new Set(files)].sort());
+    }
+
+    writeWork(path: string, text: string | null): Promise<void> {
+        const full = join(this.dir, path);
+        if (text === null) rmSync(full, { force: true });
+        else {
+            mkdirSync(dirname(full), { recursive: true });
+            writeFileSync(full, text);
+        }
+        return Promise.resolve();
     }
 
     readAt(revision: Revision, path: string): Promise<string | null> {

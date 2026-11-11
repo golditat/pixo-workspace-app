@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commitPending, runSync } from '../../src';
+import { commitPending, numberDrafts, OfflineError, runSync } from '../../src';
 import { FakeGit, TASK } from './fake-git';
 
 /** Конфликт rebase в задаче: у нас `ours`, у них `theirs` (замены строк в TASK). */
@@ -181,5 +181,85 @@ describe('цикл синхронизации', () => {
             reason: 'Изменение отправлено на утверждение',
         });
         expect(git.calls).not.toContain('push');
+    });
+});
+
+describe('нумерация черновиков в цикле', () => {
+    const draftPath = 'tasks/_drafts/01JBV4Q8R6KX2M9T3W5Y7Z0A1C.md';
+    const draftText =
+        '---\nid: null\ntitle: Новая задача\ntype: feature\nstatus: backlog\ncreated: 2026-11-04T09:00:00Z\nupdated: 2026-11-04T09:00:00Z\ncreated_by: a\n---\n';
+
+    function withDraft(): FakeGit {
+        const git = new FakeGit({
+            'tasks/TASK-0163.md': '---\nid: TASK-0163\n---\n',
+            'workspace.yml': 'task_prefix: TASK\n',
+        });
+        git.work.set(draftPath, draftText);
+        return git;
+    }
+
+    it('черновик получает номер перед push, одним коммитом', async () => {
+        const git = withDraft();
+        const result = await runSync(git, options);
+        expect(result).toEqual({
+            kind: 'synced',
+            commits: 1,
+            pushed: true,
+            numbered: [{ draft: draftPath, id: 'TASK-0164' }],
+        });
+        expect(git.work.has(draftPath)).toBe(false);
+        expect(git.work.get('tasks/TASK-0164.md')).toContain('id: TASK-0164');
+        expect(git.commits.at(-1)?.message).toBe(
+            'task(TASK-0164): create\n\nWorkspace-Client: desktop/0.1.0',
+        );
+        expect(git.commits.at(-1)?.paths).toEqual(['tasks/TASK-0164.md', draftPath]);
+    });
+
+    it('push отклонён — нумерация откатывается, на повторе номер выдаётся заново', async () => {
+        const git = withDraft();
+        git.pushResults.push({ kind: 'rejected', reason: 'non-fast-forward' });
+        // На второй попытке в origin/main появилась чужая TASK-0164.
+        git.fetch = function () {
+            this.calls.push('fetch');
+            if (this.calls.filter((c) => c === 'fetch').length === 2) {
+                this.committed.set('tasks/TASK-0164.md', 'чужая');
+                this.work.set('tasks/TASK-0164.md', 'чужая');
+            }
+            return Promise.resolve();
+        };
+        const result = await runSync(git, options);
+        expect(result).toMatchObject({
+            kind: 'synced',
+            numbered: [{ draft: draftPath, id: 'TASK-0165' }],
+            renumbered: [{ draft: draftPath, from: 'TASK-0164', to: 'TASK-0165' }],
+        });
+        expect(git.calls).toContain('reset');
+        expect(git.work.get('tasks/TASK-0164.md')).toBe('чужая');
+    });
+
+    it('без сети на push или при отказе политики — откат нумерации', async () => {
+        const offline = withDraft();
+        offline.push = () => Promise.reject(new OfflineError());
+        expect(await runSync(offline, options)).toEqual({ kind: 'offline', commits: 1 });
+        expect(offline.work.has(draftPath)).toBe(true);
+
+        const blocked = withDraft();
+        const result = await runSync(blocked, {
+            ...options,
+            hooks: { beforePush: () => Promise.resolve('на утверждение') },
+        });
+        expect(result).toMatchObject({ kind: 'rejected', reason: 'на утверждение' });
+        expect(blocked.work.has(draftPath)).toBe(true);
+
+        const rejected = withDraft();
+        rejected.pushResults.push({ kind: 'rejected', reason: 'protected branch' });
+        expect(await runSync(rejected, options)).toMatchObject({ kind: 'rejected' });
+        expect(rejected.work.has(draftPath)).toBe(true);
+    });
+
+    it('без черновиков список файлов не читается', async () => {
+        const git = new FakeGit({ 'docs/a.md': 'a' });
+        git.ahead = 1;
+        expect(await numberDrafts(git, '0.1.0')).toEqual([]);
     });
 });

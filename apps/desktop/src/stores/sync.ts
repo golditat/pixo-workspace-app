@@ -43,6 +43,10 @@ export const useSyncStore = defineStore('sync', () => {
             clientVersion: CLIENT_VERSION,
             lastSyncedAt: Number.isFinite(saved) && saved > 0 ? saved : null,
             onChange: (next) => {
+                // Новые уведомления добавляются к ещё не закрытым.
+                if (next.notices.length > 0 && next.notices !== state.value?.notices) {
+                    notices.value = [...notices.value, ...next.notices];
+                }
                 state.value = next;
                 if (next.lastSyncedAt !== null)
                     window.localStorage.setItem(LAST_SYNC_KEY, String(next.lastSyncedAt));
@@ -68,6 +72,13 @@ export const useSyncStore = defineStore('sync', () => {
 
     const conflicts = computed(() => state.value?.conflicts ?? []);
 
+    /** Уведомления о номерах задач — живут, пока человек их не закроет. */
+    const notices = ref<string[]>([]);
+
+    function dismissNotice(index: number): void {
+        notices.value = notices.value.filter((_, i) => i !== index);
+    }
+
     /** Решить конфликты и сразу синхронизировать. */
     async function resolve(choices: Record<string, FileChoices>): Promise<void> {
         await controller.value?.resolve(choices);
@@ -89,6 +100,8 @@ export const useSyncStore = defineStore('sync', () => {
         syncing,
         text,
         conflicts,
+        notices,
+        dismissNotice,
         start,
         sync,
         resolve,

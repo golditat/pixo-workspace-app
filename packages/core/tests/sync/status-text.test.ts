@@ -9,6 +9,7 @@ const base: SyncState = {
     conflictPaths: [],
     conflicts: [],
     message: null,
+    notices: [],
 };
 const NOW = Date.UTC(2026, 10, 4, 12, 0);
 const min = 60_000;

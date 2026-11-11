@@ -220,3 +220,23 @@ pub async fn repo_commit_paths(
     })
     .await
 }
+
+#[tauri::command]
+pub async fn repo_head(path: PathBuf) -> Result<Option<String>> {
+    blocking(move || Repo::open(&path)?.head()).await
+}
+
+#[tauri::command]
+pub async fn repo_reset_hard(path: PathBuf, commit: String) -> Result<()> {
+    blocking(move || Repo::open(&path)?.reset_hard(&commit)).await
+}
+
+#[tauri::command]
+pub async fn repo_list(path: PathBuf, dir: String) -> Result<Vec<String>> {
+    blocking(move || Repo::open(&path)?.list_files(&dir)).await
+}
+
+#[tauri::command]
+pub async fn repo_write_work(path: PathBuf, file: String, text: Option<String>) -> Result<()> {
+    blocking(move || Repo::open(&path)?.write_work(&file, text.as_deref())).await
+}
