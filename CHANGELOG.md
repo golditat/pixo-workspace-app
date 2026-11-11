@@ -6,6 +6,15 @@
 
 ### Added
 
+- P-04: парсеры и сериализаторы в `@pixo/core` (`src/format`): Markdown с frontmatter, YAML-конфиги,
+  артефакты; `parseDataFile` / `serializeDataFile` по пути файла.
+- P-04: файл без изменений пишется байт-в-байт (BOM, CRLF, порядок полей, кавычки); правка тела не
+  трогает frontmatter; изменённый frontmatter пишется канонически — поля по таблице ТЗ, неизвестные в
+  конце, стиль как в примере ТЗ.
+- P-04: конфиги правятся точечно — комментарии и выравнивание остаются; новые ключи — по порядку схемы.
+- P-04: артефакт — меняется только содержимое `artifact-meta` и `artifact-state`; `docTitle` —
+  заголовок документа из `title`, первого `# ` или имени файла.
+- P-04: фикстуры round-trip в `packages/core/tests/fixtures/round-trip`.
 - P-03: Zod-схемы всех файлов репозитория данных в `@pixo/core` (`src/schema`) — `workspace.yml`,
   `access.yml`, `agents/*.yml`, frontmatter задачи, комментария, спринта, документа и
   `artifact-meta`; `createTaskSchema(workspace)` проверяет задачу по типам, статусам, префиксу и

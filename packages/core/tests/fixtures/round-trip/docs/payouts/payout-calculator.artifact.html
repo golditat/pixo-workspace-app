@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Калькулятор выплат</title>
+<script type="application/json" id="artifact-meta">
+{"title": "Калькулятор выплат", "kind": "calculator", "data": ["tasks"],
+ "prompt": ["Калькулятор комиссии по сумме выплаты"], "created_by": "maria-smirnova"}
+</script>
+<style>
+  body { font-family: Manrope, sans-serif; }
+</style>
+</head>
+<body>
+<label>Сумма <input id="sum" type="number" value="10000"></label>
+<output id="fee"></output>
+<script>
+  const sum = document.getElementById('sum');
+  const fee = document.getElementById('fee');
+  const update = () => { fee.textContent = (sum.value * 0.007).toFixed(2) + ' ₽'; };
+  sum.addEventListener('input', update);
+  update();
+</script>
+</body>
+</html>

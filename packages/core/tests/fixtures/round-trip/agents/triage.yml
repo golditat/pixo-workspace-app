@@ -1,0 +1,26 @@
+# agents/triage.yml
+name: Агент триажа
+enabled: true
+instructions: agents/triage.md
+model: claude-sonnet-5-5
+triggers:
+  - on: task.created            # task.created | task.changed | pr.opened | pr.merged | branch.created
+  - schedule: "0 6 * * 1-5"     # cron, UTC
+  - manual: true                # кнопка «Запустить» в приложении
+access:
+  read: ["tasks/**", "docs/**", "comments/**"]
+  write: ["tasks/**", "comments/**"]
+tools: [search, read_doc, read_task, update_task, comment, find_duplicates]
+policy:                         # auto | review | deny
+  task.update.tags: auto
+  task.update.type: auto
+  task.update.epic: review
+  task.update.body: review
+  task.mark_duplicate: review
+  comment.create: auto
+  "*": deny                     # всё неперечисленное запрещено
+limits:
+  monthly_rub: 2000
+  max_changes_per_run: 20
+  max_runs_per_day: 50
+notify: [ivan-petrov]           # кому приходят предложения на ревью
