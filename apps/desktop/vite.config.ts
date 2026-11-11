@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+import { fileURLToPath } from 'node:url';
+
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
 
@@ -17,6 +19,8 @@ export default defineConfig({
         host: host ?? false,
         hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
         watch: { ignored: ['**/src-tauri/**'] },
+        // Веб-сборка читает fixtures/workspace-demo из корня монорепо.
+        fs: { allow: [fileURLToPath(new URL('../..', import.meta.url))] },
     },
     envPrefix: ['VITE_', 'TAURI_ENV_'],
     build: {

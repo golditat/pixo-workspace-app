@@ -1,21 +1,78 @@
 <script setup lang="ts">
+import type { TreeNode } from '@pixo/core';
 import { FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
-import AppHeader, { type SyncTone } from './layout/AppHeader.vue';
+import DocumentView from './files/DocumentView.vue';
+import FileDialogs from './files/FileDialogs.vue';
+import FileTree from './files/FileTree.vue';
+import type { FileDialog } from './files/types';
+import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
 import { useSyncStore } from './stores/sync';
+import { useWorkspaceStore } from './stores/workspace';
 import ConflictDialog from './sync/ConflictDialog.vue';
+import type { SyncTone } from './sync/types';
 import { PxBanner, PxEmptyState } from './ui';
 
-// Пока это пустой каркас: пространство, пользователь и документы появятся с M1 и M2.
 const section = ref<SectionId>('docs');
 const query = ref('');
 
 const sync = useSyncStore();
-onMounted(() => sync.start());
+const workspace = useWorkspaceStore();
+onMounted(async () => {
+    sync.start();
+    // Правка файлов из дерева — коммит по бездействию и счётчик на кнопке синхронизации.
+    workspace.onChange = () => {
+        sync.noteEdit();
+        void sync.refresh();
+    };
+    await workspace.load();
+});
+
+const breadcrumbs = computed(() =>
+    workspace.trail.length > 0 ? workspace.trail.map((node) => node.label) : ['Pixo Workspace'],
+);
+const openFile = computed(() => {
+    const node = workspace.trail.at(-1);
+    return node?.kind === 'file' ? node : null;
+});
+
+// Диалоги операций с файлами.
+const fileDialog = ref<FileDialog | null>(null);
+function askCreate(kind: 'create' | 'folder'): void {
+    const folder = workspace.targetFolder();
+    fileDialog.value = { kind, folder, folderLabel: workspace.labelOf(folder) };
+}
+
+async function askRemove(node: TreeNode): Promise<void> {
+    const impact = await workspace.impactOf(node.path);
+    fileDialog.value = {
+        kind: 'delete',
+        node,
+        files: impact.files.length,
+        links: impact.links,
+        sources: impact.sources,
+    };
+}
+
+async function submitFile(value: {
+    title: string;
+    template: string | null;
+    folder: boolean;
+}): Promise<void> {
+    const dialog = fileDialog.value;
+    fileDialog.value = null;
+    if (!dialog) return;
+    if (dialog.kind === 'create' || dialog.kind === 'folder') {
+        if (value.folder) await workspace.createFolder(dialog.folder, value.title);
+        else await workspace.create(dialog.folder, value.title, value.template);
+    }
+    if (dialog.kind === 'rename') await workspace.rename(dialog.node, value.title);
+    if (dialog.kind === 'delete') await workspace.remove(dialog.node.path);
+}
 
 // Конфликт после синхронизации — сразу диалог; «Отложить» закрывает, «Решить» в шапке открывает снова.
 const conflictOpen = ref(false);
@@ -40,13 +97,32 @@ const syncTone = computed<SyncTone>(() => {
                 user-name="Гость"
             />
         </template>
+        <template
+            v-if="workspace.port"
+            #sidebar
+        >
+            <FileTree
+                v-model:show-all="workspace.showAll"
+                :name="workspace.name"
+                :tree="workspace.tree"
+                :selected="workspace.selected"
+                :expanded="workspace.expanded"
+                :can-edit="workspace.editable"
+                :sync-status="sync.text"
+                :sync-tone="syncTone"
+                @select="workspace.select"
+                @toggle="workspace.toggle"
+                @move="workspace.move"
+                @create="askCreate('create')"
+                @rename="(node) => (fileDialog = { kind: 'rename', node })"
+                @remove="askRemove"
+            />
+        </template>
         <template #header>
             <AppHeader
                 v-model:query="query"
-                :breadcrumbs="['Pixo Workspace']"
+                :breadcrumbs="breadcrumbs"
                 :pending-changes="sync.pending"
-                :sync-status="sync.text"
-                :sync-tone="syncTone"
                 :syncing="sync.syncing"
                 :sync-disabled="!sync.connected"
                 :conflict="sync.conflicts.length > 0"
@@ -68,7 +144,27 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
+        <DocumentView
+            v-if="openFile && workspace.port"
+            :path="openFile.path"
+            :label="openFile.label"
+            :port="workspace.port"
+        />
         <PxEmptyState
+            v-else-if="workspace.port"
+            title="Выберите документ"
+            text="Документы, задачи и спринты — в дереве слева."
+        >
+            <template #icon>
+                <FileText
+                    :size="24"
+                    :stroke-width="2"
+                    aria-hidden="true"
+                />
+            </template>
+        </PxEmptyState>
+        <PxEmptyState
+            v-else
             title="Пространство не подключено"
             text="Подключение репозитория появится в следующих версиях."
         >
@@ -80,6 +176,12 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </PxEmptyState>
+        <FileDialogs
+            :dialog="fileDialog"
+            :templates="workspace.templates"
+            @close="fileDialog = null"
+            @submit="submitFile"
+        />
         <ConflictDialog
             v-model:open="conflictOpen"
             :conflicts="sync.conflicts"

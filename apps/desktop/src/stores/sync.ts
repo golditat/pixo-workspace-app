@@ -85,6 +85,11 @@ export const useSyncStore = defineStore('sync', () => {
         now.value = Date.now();
     }
 
+    /** Пересчитать счётчик неотправленных изменений. */
+    async function refresh(): Promise<void> {
+        await controller.value?.refresh();
+    }
+
     function noteEdit(): void {
         controller.value?.noteEdit();
     }
@@ -105,6 +110,7 @@ export const useSyncStore = defineStore('sync', () => {
         start,
         sync,
         resolve,
+        refresh,
         noteEdit,
         setAutoSync,
     };

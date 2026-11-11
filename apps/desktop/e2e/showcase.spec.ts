@@ -88,7 +88,7 @@ test.describe('приложение', () => {
             'aria-current',
             'page',
         );
-        await expect(page.getByText('Пространство не подключено')).toBeVisible();
+        await expect(page.getByText('Выберите документ')).toBeVisible();
     });
 
     for (const width of [1440, 1024]) {
@@ -108,11 +108,15 @@ test.describe('синхронизация (демо-git в браузере)', (
     test('две правки ждут отправки → синхронизация → «только что»', async ({ page }) => {
         await page.goto('/');
         const header = page.getByRole('banner');
-        await expect(header.getByRole('status')).toHaveText('Ещё не синхронизировано');
+        await expect(
+            page.getByRole('complementary', { name: 'Файлы' }).getByRole('status'),
+        ).toHaveText('Ещё не синхронизировано');
         await expect(header.getByLabel('Изменений к отправке: 2')).toBeVisible();
 
         await header.getByRole('button', { name: /Синхронизировать/ }).click();
-        await expect(header.getByRole('status')).toHaveText('Синхронизировано только что');
+        await expect(
+            page.getByRole('complementary', { name: 'Файлы' }).getByRole('status'),
+        ).toHaveText('Синхронизировано только что');
         await expect(header.getByLabel(/Изменений к отправке/)).toHaveCount(0);
     });
 
@@ -120,7 +124,9 @@ test.describe('синхронизация (демо-git в браузере)', (
         await page.goto('/?sync=offline');
         const header = page.getByRole('banner');
         await header.getByRole('button', { name: /Синхронизировать/ }).click();
-        await expect(header.getByRole('status')).toHaveText('Нет сети — работаем локально');
+        await expect(
+            page.getByRole('complementary', { name: 'Файлы' }).getByRole('status'),
+        ).toHaveText('Нет сети — работаем локально');
         await expect(header.getByLabel('Изменений к отправке: 2')).toBeVisible();
     });
 });
@@ -132,7 +138,9 @@ test('конфликт: диалог «ваше / их», решение и си
 
     const dialog = page.getByRole('dialog', { name: 'Конфликт синхронизации' });
     await expect(dialog).toBeVisible();
-    await expect(header.getByRole('status')).toHaveText('Конфликт в 1 файле — нужно решение');
+    await expect(page.getByRole('complementary', { name: 'Файлы' }).getByRole('status')).toHaveText(
+        'Конфликт в 1 файле — нужно решение',
+    );
     await expect(dialog.getByRole('button', { name: 'Осталось решить: 2' })).toBeDisabled();
 
     await dialog.getByRole('group', { name: 'Статус' }).getByLabel(/Их/).check();
@@ -140,7 +148,9 @@ test('конфликт: диалог «ваше / их», решение и си
     await dialog.getByRole('button', { name: 'Применить и синхронизировать' }).click();
 
     await expect(dialog).toBeHidden();
-    await expect(header.getByRole('status')).toHaveText('Синхронизировано только что');
+    await expect(page.getByRole('complementary', { name: 'Файлы' }).getByRole('status')).toHaveText(
+        'Синхронизировано только что',
+    );
     await expect(header.getByRole('button', { name: 'Решить' })).toHaveCount(0);
 });
 

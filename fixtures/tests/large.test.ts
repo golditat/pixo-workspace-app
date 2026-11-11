@@ -1,4 +1,4 @@
-import { detectFileKind } from '@pixo/core';
+import { buildTree, detectFileKind } from '@pixo/core';
 import { describe, expect, it } from 'vitest';
 
 import { checkWorkspace, createRandom, generateLargeWorkspace, planLarge } from '../src';
@@ -52,4 +52,20 @@ describe('генератор большого пространства', () => {
         expect(typeof r.chance(0.5)).toBe('boolean');
         expect(['a', 'b']).toContain(r.pick(['a', 'b']));
     });
+});
+
+describe('бюджеты НФТ на 10 000 файлах', () => {
+    it('дерево строится быстрее 2 с (холодный старт до дерева)', () => {
+        const files = generateLargeWorkspace();
+        // Как снимок из Rust: начало Markdown-файлов, 4 КБ.
+        const entries = [...files].map(([path, text]) => ({
+            path,
+            head: path.endsWith('.md') ? text.slice(0, 4096) : null,
+        }));
+        const started = performance.now();
+        const tree = buildTree(entries);
+        const elapsed = performance.now() - started;
+        expect(tree.find((n) => n.path === 'tasks')?.count).toBeGreaterThan(3500);
+        expect(elapsed).toBeLessThan(2000);
+    }, 60_000);
 });

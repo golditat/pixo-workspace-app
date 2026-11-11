@@ -33,6 +33,9 @@ pub fn run() {
             commands::repo_reset_hard,
             commands::repo_list,
             commands::repo_write_work,
+            commands::repo_snapshot,
+            commands::repo_move,
+            commands::repo_remove,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение Tauri");

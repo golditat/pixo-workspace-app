@@ -2,10 +2,8 @@
 import { Check, ChevronRight, CircleAlert, RefreshCw, Search, WifiOff } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 
+import type { SyncTone } from '../sync/types';
 import { PxButton, PxInput, PxKbd } from '../ui';
-
-// none — ещё ни разу не синхронизировано: без иконки.
-export type SyncTone = 'none' | 'ok' | 'offline' | 'problem';
 
 const {
     breadcrumbs = [],
