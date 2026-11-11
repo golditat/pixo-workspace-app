@@ -5,15 +5,26 @@ import {
     buildBacklog,
     buildEstimatePrompt,
     confirmAiValues,
+    type Draft,
+    draftChanges,
+    draftSize,
+    draftTexts,
+    draftValue,
+    draftWorkspace,
+    EMPTY_DRAFT,
     ESTIMATE_PROMPT_PATH,
     estimateCandidates,
     estimateSchema,
     type Framework,
+    matrixAxes,
+    matrixPoints,
     planningSprint,
+    positionShifts,
     prioritizationConfig,
     setScoreValue,
     setTaskPin,
     similarClosed,
+    sprintList,
     switchFramework,
 } from '@pixo/core';
 import { defineStore } from 'pinia';
@@ -47,17 +58,54 @@ export const useBacklogStore = defineStore('backlog', () => {
         { immediate: true },
     );
 
-    const config = computed(() => prioritizationConfig(yml.value));
+    /** «Таблица» или «Ценность × усилия» (BL-6). */
+    const view = ref<'table' | 'matrix'>('table');
+
+    // «Что если» (BL-7): черновик только в памяти; «Сбросить» ничего не пишет.
+    const whatIf = ref(false);
+    const draft = shallowRef<Draft>(EMPTY_DRAFT);
+    const changes = computed(() => draftSize(draft.value));
+
     const sprints = computed(
         () => new Map([...workspace.texts].filter(([path]) => /^sprints\/[^/]+\.md$/.test(path))),
     );
-    const backlog = computed(() =>
-        buildBacklog(workspace.texts, {
-            statuses: workspace.statuses,
-            config: config.value,
-            sprint: planningSprint(sprints.value, config.value.capacity),
-        }),
+    function compute(
+        texts: ReadonlyMap<string, string>,
+        ymlText: string | null,
+        capacity: number | null,
+    ) {
+        const conf = prioritizationConfig(ymlText);
+        const sprint = planningSprint(sprints.value, conf.capacity);
+        return {
+            config: conf,
+            backlog: buildBacklog(texts, {
+                statuses: workspace.statuses,
+                config: conf,
+                sprint: sprint && { ...sprint, capacity: capacity ?? sprint.capacity },
+            }),
+        };
+    }
+    const base = computed(() => compute(workspace.texts, yml.value, null));
+    const current = computed(() =>
+        whatIf.value
+            ? compute(
+                  draftTexts(workspace.texts, draft.value),
+                  draftWorkspace(yml.value, draft.value),
+                  draft.value.capacity,
+              )
+            : base.value,
     );
+    const config = computed(() => current.value.config);
+    const backlog = computed(() => current.value.backlog);
+    /** Сдвиг мест относительно очереди без черновика: путь → +вверх / −вниз. */
+    const shifts = computed(() =>
+        whatIf.value
+            ? positionShifts(base.value.backlog, backlog.value)
+            : new Map<string, number>(),
+    );
+
+    const axes = computed(() => matrixAxes(config.value));
+    const points = computed(() => (axes.value ? matrixPoints(backlog.value.rows, axes.value) : []));
 
     /** Фильтр по эпику; место в очереди и граница спринта — по всему бэклогу. */
     const epic = ref<string | null>(null);
@@ -84,9 +132,64 @@ export const useBacklogStore = defineStore('backlog', () => {
         if (next !== text) await workspace.save(path, next);
     }
 
-    /** Критерий из ячейки; `null` — очистить. */
+    /** Критерий из ячейки; `null` — очистить. В «Что если» — только в черновик. */
     function setValue(path: string, field: string, value: number | null): Promise<void> {
+        if (whatIf.value) {
+            if (canEdit.value) draft.value = draftValue(draft.value, path, field, value);
+            return Promise.resolve();
+        }
         return edit(path, (text) => setScoreValue(text, field, value));
+    }
+
+    /** Перетаскивание в матрице: несколько критериев одной правкой. */
+    function setValues(path: string, values: Record<string, number>): Promise<void> {
+        if (whatIf.value) {
+            if (!canEdit.value) return Promise.resolve();
+            let next = draft.value;
+            for (const [field, value] of Object.entries(values))
+                next = draftValue(next, path, field, value);
+            draft.value = next;
+            return Promise.resolve();
+        }
+        return edit(path, (text) =>
+            Object.entries(values).reduce(
+                (t, [field, value]) => setScoreValue(t, field, value),
+                text,
+            ),
+        );
+    }
+
+    function startWhatIf(): void {
+        draft.value = EMPTY_DRAFT;
+        whatIf.value = true;
+    }
+
+    function setDraftCapacity(capacity: number | null): void {
+        draft.value = {
+            ...draft.value,
+            capacity: capacity !== null && capacity > 0 ? capacity : null,
+        };
+    }
+
+    /** «Сбросить»: черновик забыт, на диск ничего не пишется. */
+    function resetWhatIf(): void {
+        draft.value = EMPTY_DRAFT;
+        whatIf.value = false;
+    }
+
+    /** «Применить»: все правки черновика — одним коммитом. Вернёт число изменённых файлов. */
+    async function applyWhatIf(): Promise<number> {
+        if (!canEdit.value) return 0;
+        const sprintId = backlog.value.sprint?.id;
+        const sprintPath = sprintList(sprints.value).find((s) => s.id === sprintId)?.path ?? null;
+        const files = draftChanges(workspace.texts, draft.value, {
+            workspaceYml: yml.value,
+            sprintPath,
+        });
+        if (files.size > 0) await workspace.saveGroup(files, `backlog: what-if (${files.size})`);
+        if (files.has('workspace.yml')) yml.value = files.get('workspace.yml') ?? yml.value;
+        resetWhatIf();
+        return files.size;
     }
 
     /** Закрепить последней среди закреплённых. */
@@ -103,6 +206,10 @@ export const useBacklogStore = defineStore('backlog', () => {
     /** Смена фреймворка — правка workspace.yml; уходит на утверждение при синхронизации. */
     async function setFramework(framework: Exclude<Framework, 'custom'>): Promise<boolean> {
         if (!canEdit.value || yml.value === null) return false;
+        if (whatIf.value) {
+            draft.value = { ...draft.value, framework };
+            return false;
+        }
         const next = switchFramework(yml.value, framework);
         if (next === null || next === yml.value) return false;
         await workspace.save('workspace.yml', next);
@@ -207,6 +314,17 @@ export const useBacklogStore = defineStore('backlog', () => {
     });
 
     return {
+        view,
+        whatIf,
+        changes,
+        shifts,
+        axes,
+        points,
+        setValues,
+        startWhatIf,
+        setDraftCapacity,
+        resetWhatIf,
+        applyWhatIf,
         aiCount,
         candidates,
         estimating,
