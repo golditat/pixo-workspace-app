@@ -34,6 +34,8 @@ import NotificationsMenu from './notify/NotificationsMenu.vue';
 import SearchBox from './search/SearchBox.vue';
 import AccessView from './settings/AccessView.vue';
 import SettingsNav from './settings/SettingsNav.vue';
+import NewSprintDialog from './sprints/NewSprintDialog.vue';
+import SprintView from './sprints/SprintView.vue';
 import { useAccessStore } from './stores/access';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
@@ -42,6 +44,7 @@ import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
 import { useSearchStore } from './stores/search';
+import { useSprintStore } from './stores/sprint';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
 import { useUpdatesStore } from './stores/updates';
@@ -59,6 +62,7 @@ const task = useTaskStore();
 const notifications = useNotificationsStore();
 const board = useBoardStore();
 const backlog = useBacklogStore();
+const sprints = useSprintStore();
 const list = useListStore();
 const importer = useImportStore();
 const search = useSearchStore();
@@ -129,6 +133,11 @@ const sprintIds = computed(() =>
 
 async function runBulk(action: BulkAction): Promise<void> {
     const result = await list.bulk(action);
+    // Превышение ёмкости разрешено — с предупреждением (M4 п. 2).
+    if (action.kind === 'set' && action.field === 'sprint' && action.value) {
+        const warning = sprints.capacityWarning(action.value);
+        if (warning) sync.notify(warning);
+    }
     if (result.changed > 0)
         sync.notify(
             `Изменено ${result.changed} ${plural(result.changed, 'задача', 'задачи', 'задач')} одним коммитом`,
@@ -152,6 +161,35 @@ function openPath(path: string): void {
         section.value = 'docs';
         workspace.select(path);
     }
+}
+
+// Спринты (M4).
+const newSprintOpen = ref(false);
+async function createSprint(goal: string, capacity: number | null): Promise<void> {
+    const path = await sprints.create(goal, capacity);
+    if (path) {
+        section.value = 'docs';
+        workspace.select(path);
+    }
+}
+function openSprint(id: string): void {
+    const info = sprints.list.find((s) => s.id === id);
+    if (info) openFromBoard(info.path);
+}
+async function startSprint(): Promise<void> {
+    const id = sprints.sprint?.id;
+    const error = id ? await sprints.start(id) : null;
+    if (error) sync.notify(error);
+}
+async function closeSprint(moveTo: string | null, startNext: boolean): Promise<void> {
+    const id = sprints.sprint?.id;
+    if (!id) return;
+    const error = await sprints.close(id, moveTo, startNext);
+    sync.notify(error ?? `Спринт ${id} закрыт, итоги — в файле спринта`);
+}
+async function assembleSprint(id: string, paths: string[]): Promise<void> {
+    const warning = await sprints.assemble(id, paths);
+    sync.notify(warning ?? `В спринт ${id} добавлено задач: ${paths.length}`);
 }
 
 async function switchFramework(next: Exclude<Framework, 'custom'>): Promise<void> {
@@ -184,7 +222,7 @@ watch(
     () => sync.state?.lastSyncedAt,
     () => void notifications.refresh(),
 );
-/** Задача открыта исходником в редакторе вместо карточки; сбрасывается при смене файла. */
+/** Задача или спринт открыты исходником в редакторе вместо карточки; сбрасывается при смене файла. */
 const taskSource = ref(false);
 watch(
     () => workspace.selected,
@@ -472,6 +510,9 @@ const syncTone = computed<SyncTone>(() => {
             :epics="board.epics"
             :targets="board.targets"
             :score-label="`Балл приоритета ${frameworkLabel(board.prioritization)}`"
+            :can-plan="sprints.canEdit"
+            @sprint="openSprint"
+            @new-sprint="newSprintOpen = true"
             @move="board.move"
             @open="openFromBoard"
             @create="createFromBoard"
@@ -519,6 +560,25 @@ const syncTone = computed<SyncTone>(() => {
             @pin="backlog.pin"
             @unpin="backlog.unpin"
             @framework="switchFramework"
+            @assemble="assembleSprint"
+        />
+        <SprintView
+            v-else-if="openFile && sprints.sprint && !taskSource"
+            :sprint="sprints.sprint"
+            :dates="sprints.dates"
+            :tasks="sprints.tasks"
+            :load="sprints.load"
+            :burndown="sprints.burndown"
+            :statuses="workspace.statuses"
+            :can-edit="sprints.canEdit"
+            :active="sprints.active"
+            :planned="sprints.planned"
+            :back="section === 'board' ? 'Доска' : null"
+            @start="startSprint"
+            @close="closeSprint"
+            @open="openPath"
+            @source="taskSource = true"
+            @back="boardTask = false"
         />
         <TaskView
             v-else-if="openFile && task.card && !taskSource"
@@ -552,7 +612,7 @@ const syncTone = computed<SyncTone>(() => {
             class="app__document"
         >
             <div
-                v-if="task.card"
+                v-if="task.card || sprints.sprint"
                 class="app__back"
             >
                 <PxButton
@@ -567,7 +627,7 @@ const syncTone = computed<SyncTone>(() => {
                             aria-hidden="true"
                         />
                     </template>
-                    Карточка задачи
+                    {{ task.card ? 'Карточка задачи' : 'Карточка спринта' }}
                 </PxButton>
             </div>
             <DocumentView
@@ -637,6 +697,12 @@ const syncTone = computed<SyncTone>(() => {
             @file="importer.loadFile"
             @step="(step) => (importer.step = step)"
             @submit="importer.submit"
+        />
+        <NewSprintDialog
+            v-model:open="newSprintOpen"
+            :length-days="sprints.settings.lengthDays"
+            :capacity="sprints.settings.capacity"
+            @create="createSprint"
         />
         <ConflictDialog
             v-model:open="conflictOpen"

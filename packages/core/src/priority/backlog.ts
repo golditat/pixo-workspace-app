@@ -254,6 +254,7 @@ export interface BacklogRow {
     label: string;
     title: string;
     epic: string | null;
+    sprint: string | null;
     /** Место среди незакреплённых, с 1; у закреплённой — `null`. */
     position: number | null;
     pin: { rank: number; reason: string } | null;
@@ -264,7 +265,7 @@ export interface BacklogRow {
     raisedBy: string | null;
     /** «Идёт после TASK-…» — ближайший блокер выше в очереди. */
     after: string | null;
-    /** Попадает ли в спринт и почему нет. */
+    /** Попадает ли в спринт и почему нет; задача другого спринта — `null`. */
     fit: 'in' | 'over' | 'no-estimate' | 'blocked' | null;
 }
 
@@ -356,6 +357,7 @@ export function buildBacklog(
             label: taskLabel(data.id),
             title: str(data.title) ?? '',
             epic: str(data.epic),
+            sprint: str(data.sprint),
             position: null,
             pin: rank !== null && rank > 0 ? { rank, reason: str(pin?.reason) ?? '' } : null,
             values,
@@ -393,9 +395,23 @@ export function buildBacklog(
     let sprint: Backlog['sprint'] = null;
     const capacity = options.sprint?.capacity ?? null;
     if (options.sprint && capacity !== null) {
-        const cut = sprintCut(queue.entries, capacity);
-        cut.items.forEach((item, i) => ((ordered[i] as BacklogRow).fit = item.fit));
-        sprint = { id: options.sprint.id, capacity, used: cut.used, boundary: cut.boundary };
+        // Задачи других спринтов место не занимают и в расчёт не входят.
+        const target = options.sprint.id;
+        const candidates = queue.entries
+            .map((entry, index) => ({ entry, index }))
+            .filter(({ index }) => {
+                const own = (ordered[index] as BacklogRow).sprint;
+                return own === null || own === target;
+            });
+        const cut = sprintCut(
+            candidates.map((c) => c.entry),
+            capacity,
+        );
+        cut.items.forEach((item, i) => {
+            (ordered[(candidates[i] as { index: number }).index] as BacklogRow).fit = item.fit;
+        });
+        const last = cut.boundary > 0 ? (candidates[cut.boundary - 1]?.index ?? -1) : -1;
+        sprint = { id: target, capacity, used: cut.used, boundary: last + 1 };
     }
     return { rows: ordered, warnings: queue.warnings, sprint };
 }
