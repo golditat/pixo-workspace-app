@@ -108,6 +108,13 @@ export class FakeGit implements GitPort {
         return Promise.resolve([...this.work.keys()].filter((p) => p.startsWith(prefix)).sort());
     }
 
+    /** Что уйдёт push — задаётся тестом. */
+    outgoingPaths: string[] = [];
+
+    outgoing(): Promise<string[]> {
+        return Promise.resolve([...this.outgoingPaths]);
+    }
+
     writeWork(path: string, text: string | null): Promise<void> {
         if (text === null) this.work.delete(path);
         else this.work.set(path, text);

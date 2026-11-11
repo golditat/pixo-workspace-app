@@ -77,6 +77,11 @@ export class DemoGit implements GitPort {
         return Promise.resolve([...this.work.keys()].filter((p) => p.startsWith(prefix)).sort());
     }
 
+    /** В демо нет общего репозитория — проверять перед push нечего. */
+    outgoing(): Promise<string[]> {
+        return Promise.resolve([]);
+    }
+
     writeWork(path: string, text: string | null): Promise<void> {
         if (text === null) {
             this.work.delete(path);

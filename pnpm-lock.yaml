@@ -102,6 +102,9 @@ importers:
       '@pixo/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@pixo/policy':
+        specifier: workspace:*
+        version: link:../../packages/policy
       '@pixo/search':
         specifier: workspace:*
         version: link:../../packages/search
@@ -164,7 +167,21 @@ importers:
 
   packages/mcp: {}
 
-  packages/policy: {}
+  packages/policy:
+    dependencies:
+      '@pixo/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@pixo/fixtures':
+        specifier: workspace:*
+        version: link:../../fixtures
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/search:
     dependencies:

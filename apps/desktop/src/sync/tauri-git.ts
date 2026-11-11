@@ -82,6 +82,10 @@ export class TauriGit implements GitPort {
         return call('repo_list', { ...this.repo, dir });
     }
 
+    outgoing(): Promise<string[]> {
+        return call('repo_outgoing', this.repo);
+    }
+
     async writeWork(file: string, text: string | null): Promise<void> {
         await call('repo_write_work', { ...this.repo, file, text });
     }

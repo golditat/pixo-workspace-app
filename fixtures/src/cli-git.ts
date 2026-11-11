@@ -134,6 +134,11 @@ export class CliGit implements GitPort {
         return Promise.resolve([...new Set(files)].sort());
     }
 
+    outgoing(): Promise<string[]> {
+        const out = this.git('diff', '--name-only', '--no-renames', '-z', 'origin/main', 'HEAD');
+        return Promise.resolve(out.split('\0').filter(Boolean).sort());
+    }
+
     writeWork(path: string, text: string | null): Promise<void> {
         const full = join(this.dir, path);
         if (text === null) rmSync(full, { force: true });

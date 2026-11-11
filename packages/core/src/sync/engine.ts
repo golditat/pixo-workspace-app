@@ -71,6 +71,8 @@ export interface GitPort {
     list(dir: string): Promise<string[]>;
     /** Записать файл в рабочую копию; `null` — удалить. */
     writeWork(path: string, text: string | null): Promise<void>;
+    /** Пути, которые локальная ветка меняет относительно `origin/main` (что уйдёт push). */
+    outgoing(): Promise<string[]>;
 }
 
 /**

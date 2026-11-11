@@ -1,2 +1,6 @@
-/** Имя пакета — заглушка до задачи, которая наполнит @pixo/policy. */
-export const PACKAGE_NAME = '@pixo/policy';
+export * from './actions';
+export * from './check';
+export * from './glob';
+export * from './hook';
+export * from './report';
+export * from './rules';

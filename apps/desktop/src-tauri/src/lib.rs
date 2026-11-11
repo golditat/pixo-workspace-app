@@ -40,6 +40,7 @@ pub fn run() {
             commands::repo_read_at_commit,
             commands::repo_commits_since,
             commands::repo_propose,
+            commands::repo_outgoing,
             commands::repo_move,
             commands::repo_remove,
         ])
