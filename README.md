@@ -32,7 +32,12 @@ pnpm test           # Vitest; pnpm test:coverage — с покрытием
 pnpm build          # сборка приложения
 pnpm schema:export  # обновить JSON Schema в packages/core/schema
 pnpm fixtures:large # 10 000 файлов в fixtures/.generated (--files, --seed, --out)
+cd apps/desktop/src-tauri && cargo test   # git-слой и вход
 ```
+
+Вход на хостинг: client_id OAuth-приложения задаётся при сборке — `PIXO_GITLAB_CLIENT_ID` и
+`PIXO_GITHUB_CLIENT_ID`. На GitLab приложение неконфиденциальное, scope `read_api write_repository`,
+включён Device Authorization Grant; на GitHub — OAuth App с включённым device flow, scope `repo`.
 
 ## Тестовые данные
 

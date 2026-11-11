@@ -1,6 +1,30 @@
+//! Pixo Workspace: Rust-часть приложения — git, вход на хостинг, keychain.
+
+pub mod auth;
+mod commands;
+pub mod error;
+pub mod git;
+pub mod keychain;
+pub mod secret;
+
+use std::sync::Arc;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(commands::AppState::new(Arc::new(keychain::KeyringStore::new())))
+        .invoke_handler(tauri::generate_handler![
+            commands::auth_start,
+            commands::auth_wait,
+            commands::auth_status,
+            commands::auth_sign_out,
+            commands::repo_clone,
+            commands::repo_status,
+            commands::repo_fetch,
+            commands::repo_commit,
+            commands::repo_rebase,
+            commands::repo_push,
+        ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение Tauri");
 }

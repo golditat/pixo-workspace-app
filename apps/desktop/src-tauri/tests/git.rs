@@ -1,0 +1,375 @@
+//! Интеграционные тесты git-слоя на локальном bare-репозитории с двумя клиентами.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use git2::Repository;
+use pixo_workspace_lib::auth::GitCredentials;
+use pixo_workspace_lib::error::Error;
+use pixo_workspace_lib::git::{Author, PushOutcome, RebaseOutcome, Repo, Status};
+use pixo_workspace_lib::secret::Secret;
+use tempfile::TempDir;
+
+const TASK: &str = "---\nid: TASK-0142\ntitle: Выплаты исполнителям через СБП\nstatus: todo\nassignee: ivan-petrov\n---\nОписание.\n";
+
+fn author(name: &str) -> Author {
+    Author {
+        name: name.into(),
+        email: format!("{name}@example.com"),
+    }
+}
+
+/// bare-origin с одним коммитом в main.
+fn origin(dir: &Path) -> String {
+    let bare = dir.join("origin.git");
+    Repository::init_bare(&bare).unwrap();
+    let seed = dir.join("seed");
+    let repo = Repository::init(&seed).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    let mut remote = repo.remote("origin", bare.to_str().unwrap()).unwrap();
+    fs::create_dir_all(seed.join("tasks")).unwrap();
+    fs::write(seed.join("tasks/TASK-0142.md"), TASK).unwrap();
+    fs::write(seed.join("workspace.yml"), "version: 1\n").unwrap();
+    let seeded = Repo::open(&seed).unwrap();
+    seeded
+        .commit_all("Начальный коммит", &author("seed"))
+        .unwrap()
+        .unwrap();
+    remote.push(&["refs/heads/main:refs/heads/main"], None).unwrap();
+    bare.to_str().unwrap().to_owned()
+}
+
+struct World {
+    _dir: TempDir,
+    url: String,
+    root: PathBuf,
+}
+
+impl World {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().to_path_buf();
+        let url = origin(&root);
+        Self { _dir: dir, url, root }
+    }
+
+    fn client(&self, name: &str) -> Repo {
+        Repo::clone(&self.url, &self.root.join(name), None).unwrap()
+    }
+}
+
+fn edit(repo: &Repo, path: &str, from: &str, to: &str) {
+    let file = repo.path().join(path);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(from), "{from} нет в {path}");
+    fs::write(file, text.replace(from, to)).unwrap();
+}
+
+fn read(repo: &Repo, path: &str) -> String {
+    fs::read_to_string(repo.path().join(path)).unwrap()
+}
+
+#[test]
+fn clone_gives_clean_copy_of_main() {
+    let world = World::new();
+    let repo = world.client("a");
+    assert_eq!(
+        repo.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 0,
+            behind: 0
+        }
+    );
+    assert_eq!(read(&repo, "tasks/TASK-0142.md"), TASK);
+}
+
+#[test]
+fn commit_all_tracks_new_changed_and_deleted_files() {
+    let world = World::new();
+    let repo = world.client("a");
+    assert_eq!(repo.commit_all("пусто", &author("a")).unwrap(), None);
+
+    edit(&repo, "tasks/TASK-0142.md", "status: todo", "status: in-progress");
+    fs::write(
+        repo.path().join("tasks/TASK-0143.md"),
+        "---\nid: TASK-0143\n---\n",
+    )
+    .unwrap();
+    fs::remove_file(repo.path().join("workspace.yml")).unwrap();
+    assert_eq!(repo.status().unwrap().changed, 3);
+
+    let oid = repo
+        .commit_all("task(TASK-0142): status todo → in-progress", &author("a"))
+        .unwrap();
+    assert!(oid.is_some());
+    assert_eq!(
+        repo.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 1,
+            behind: 0
+        }
+    );
+    let git = Repository::open(repo.path()).unwrap();
+    let head = git.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(
+        head.message().unwrap(),
+        "task(TASK-0142): status todo → in-progress"
+    );
+    assert_eq!(head.author().name().unwrap(), "a");
+    assert!(head.tree().unwrap().get_name("workspace.yml").is_none());
+}
+
+#[test]
+fn push_then_fetch_and_fast_forward_on_second_client() {
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+
+    edit(&a, "tasks/TASK-0142.md", "status: todo", "status: in-progress");
+    a.commit_all("task(TASK-0142): status", &author("a")).unwrap();
+    assert_eq!(a.push(None).unwrap(), PushOutcome::Pushed);
+    assert_eq!(a.status().unwrap().ahead, 0);
+
+    b.fetch(None).unwrap();
+    assert_eq!(
+        b.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 0,
+            behind: 1
+        }
+    );
+    assert_eq!(
+        b.rebase_onto_upstream(&author("b")).unwrap(),
+        RebaseOutcome::FastForwarded
+    );
+    assert!(read(&b, "tasks/TASK-0142.md").contains("status: in-progress"));
+    assert_eq!(
+        b.rebase_onto_upstream(&author("b")).unwrap(),
+        RebaseOutcome::UpToDate
+    );
+}
+
+/// Два клиента меняют разные поля одной задачи, разделённые хотя бы одной строкой, — git сливает
+/// их сам, оба изменения в main. Соседние строки git считает конфликтом (см. следующий тест):
+/// полный критерий M1 «разные поля — без диалога» закрывает попольное слияние frontmatter в P-08.
+#[test]
+fn two_clients_change_different_fields_and_both_land_in_main() {
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+
+    edit(
+        &a,
+        "tasks/TASK-0142.md",
+        "title: Выплаты",
+        "title: Выплаты по СБП",
+    );
+    a.commit_all("task(TASK-0142): title", &author("a")).unwrap();
+    edit(
+        &b,
+        "tasks/TASK-0142.md",
+        "assignee: ivan-petrov",
+        "assignee: alexey-k",
+    );
+    b.commit_all("task(TASK-0142): assignee", &author("b")).unwrap();
+
+    assert_eq!(a.push(None).unwrap(), PushOutcome::Pushed);
+    assert_eq!(
+        b.push(None).unwrap(),
+        PushOutcome::Rejected {
+            reason: "non-fast-forward".into()
+        }
+    );
+
+    b.fetch(None).unwrap();
+    assert_eq!(
+        b.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 1,
+            behind: 1
+        }
+    );
+    assert_eq!(
+        b.rebase_onto_upstream(&author("b")).unwrap(),
+        RebaseOutcome::Rebased { commits: 1 }
+    );
+    assert_eq!(b.push(None).unwrap(), PushOutcome::Pushed);
+
+    a.fetch(None).unwrap();
+    a.rebase_onto_upstream(&author("a")).unwrap();
+    let text = read(&a, "tasks/TASK-0142.md");
+    assert!(text.contains("title: Выплаты по СБП"), "{text}");
+    assert!(text.contains("assignee: alexey-k"), "{text}");
+    assert_eq!(read(&b, "tasks/TASK-0142.md"), text);
+}
+
+#[test]
+fn adjacent_lines_conflict_until_field_merge_in_p08() {
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+    edit(&a, "tasks/TASK-0142.md", "status: todo", "status: in-progress");
+    a.commit_all("a", &author("a")).unwrap();
+    a.push(None).unwrap();
+    edit(
+        &b,
+        "tasks/TASK-0142.md",
+        "assignee: ivan-petrov",
+        "assignee: alexey-k",
+    );
+    b.commit_all("b", &author("b")).unwrap();
+    b.fetch(None).unwrap();
+    assert!(matches!(
+        b.rebase_onto_upstream(&author("b")).unwrap(),
+        RebaseOutcome::Conflict { .. }
+    ));
+}
+
+#[test]
+fn conflict_aborts_rebase_and_keeps_local_work() {
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+
+    edit(&a, "tasks/TASK-0142.md", "status: todo", "status: done");
+    a.commit_all("a", &author("a")).unwrap();
+    a.push(None).unwrap();
+    edit(&b, "tasks/TASK-0142.md", "status: todo", "status: in-review");
+    b.commit_all("b", &author("b")).unwrap();
+
+    b.fetch(None).unwrap();
+    let outcome = b.rebase_onto_upstream(&author("b")).unwrap();
+    assert_eq!(
+        outcome,
+        RebaseOutcome::Conflict {
+            paths: vec!["tasks/TASK-0142.md".into()]
+        }
+    );
+    // Работа не теряется: локальный коммит и файл на месте, rebase не висит.
+    assert!(read(&b, "tasks/TASK-0142.md").contains("status: in-review"));
+    assert_eq!(
+        b.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 1,
+            behind: 1
+        }
+    );
+    assert_eq!(
+        Repository::open(b.path()).unwrap().state(),
+        git2::RepositoryState::Clean
+    );
+}
+
+#[test]
+fn change_already_in_main_is_skipped_on_rebase() {
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+    for (repo, name) in [(&a, "a"), (&b, "b")] {
+        edit(repo, "tasks/TASK-0142.md", "status: todo", "status: done");
+        repo.commit_all(&format!("та же правка от {name}"), &author(name))
+            .unwrap();
+    }
+    a.push(None).unwrap();
+    b.fetch(None).unwrap();
+    assert_eq!(
+        b.rebase_onto_upstream(&author("b")).unwrap(),
+        RebaseOutcome::Rebased { commits: 0 }
+    );
+    assert_eq!(b.status().unwrap().ahead, 0);
+}
+
+#[test]
+fn rebase_requires_clean_copy_and_upstream() {
+    let world = World::new();
+    let a = world.client("a");
+    edit(&a, "tasks/TASK-0142.md", "status: todo", "status: done");
+    assert!(matches!(
+        a.rebase_onto_upstream(&author("a")),
+        Err(Error::DirtyWorktree)
+    ));
+
+    let dir = TempDir::new().unwrap();
+    Repository::init(dir.path()).unwrap();
+    let empty = Repo::open(dir.path()).unwrap();
+    assert_eq!(
+        empty.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 0,
+            behind: 0
+        }
+    );
+    assert!(matches!(
+        empty.rebase_onto_upstream(&author("a")),
+        Err(Error::NoUpstream)
+    ));
+}
+
+#[test]
+fn local_commits_without_upstream_are_counted() {
+    let dir = TempDir::new().unwrap();
+    let git = Repository::init(dir.path()).unwrap();
+    git.set_head("refs/heads/main").unwrap();
+    let repo = Repo::open(dir.path()).unwrap();
+    fs::write(dir.path().join("a.md"), "a\n").unwrap();
+    repo.commit_all("первый", &author("a")).unwrap();
+    assert_eq!(
+        repo.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 1,
+            behind: 0
+        }
+    );
+}
+
+#[test]
+fn open_and_clone_errors_are_reported() {
+    let dir = TempDir::new().unwrap();
+    assert!(matches!(Repo::open(&dir.path().join("нет")), Err(Error::Git(_))));
+    assert!(Repo::clone("/нет/такого/репозитория", &dir.path().join("x"), None).is_err());
+}
+
+/// Критерий M1: токен не попадает ни в один файл. Учётные данные идут только через callback.
+#[test]
+fn token_never_lands_in_repository_files() {
+    let world = World::new();
+    let token = "glpat-test-token-1234567890";
+    let credentials = GitCredentials {
+        username: "oauth2".into(),
+        token: Secret::new(token),
+    };
+    let repo = Repo::clone(&world.url, &world.root.join("a"), Some(&credentials)).unwrap();
+    edit(&repo, "tasks/TASK-0142.md", "status: todo", "status: done");
+    repo.commit_all("c", &author("a")).unwrap();
+    repo.fetch(Some(&credentials)).unwrap();
+    repo.push(Some(&credentials)).unwrap();
+    for entry in walk(&world.root) {
+        let bytes = fs::read(&entry).unwrap();
+        assert!(
+            !bytes.windows(token.len()).any(|w| w == token.as_bytes()),
+            "токен найден в {}",
+            entry.display()
+        );
+    }
+    assert!(!format!("{credentials:?}").contains(token));
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(walk(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
+}

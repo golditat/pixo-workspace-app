@@ -1,0 +1,176 @@
+//! Команды Tauri: тонкая обёртка над `auth` и `git`. Токен в интерфейс не возвращается никогда.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use tauri::State;
+
+use crate::auth::{self, DeviceCode, DeviceFlow, GitCredentials, HostKind, Provider};
+use crate::error::{Error, Result};
+use crate::git::{Author, PushOutcome, RebaseOutcome, Repo, Status};
+use crate::keychain::TokenStore;
+
+/// Состояние приложения: хранилище токенов и начатые входы.
+pub struct AppState {
+    pub store: Arc<dyn TokenStore>,
+    pending: Mutex<HashMap<String, (Provider, DeviceCode)>>,
+}
+
+impl AppState {
+    pub fn new(store: Arc<dyn TokenStore>) -> Self {
+        Self {
+            store,
+            pending: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+/// Хостинг, к которому относится вызов.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Host {
+    pub kind: HostKind,
+    pub base_url: Option<String>,
+}
+
+impl Host {
+    fn provider(&self) -> Result<Provider> {
+        match self.kind {
+            HostKind::Gitlab => Provider::gitlab(self.base_url.as_deref(), None),
+            HostKind::Github => Provider::github(self.base_url.as_deref(), None),
+        }
+    }
+}
+
+/// То, что видит человек при входе.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCodeView {
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: Option<String>,
+    pub expires_in: u64,
+}
+
+async fn blocking<T: Send + 'static>(job: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|error| Error::Other(error.to_string()))?
+}
+
+fn credentials(host: &Host, store: &dyn TokenStore) -> Result<GitCredentials> {
+    GitCredentials::from_store(&host.provider()?, store)
+}
+
+#[tauri::command]
+pub async fn auth_start(host: Host, state: State<'_, AppState>) -> Result<DeviceCodeView> {
+    let provider = host.provider()?;
+    let store = state.store.clone();
+    let (provider, code) = blocking(move || {
+        let code = DeviceFlow::new(provider.clone(), store.as_ref()).start()?;
+        Ok((provider, code))
+    })
+    .await?;
+    let view = DeviceCodeView {
+        user_code: code.user_code.clone(),
+        verification_uri: code.verification_uri.clone(),
+        verification_uri_complete: code.verification_uri_complete.clone(),
+        expires_in: code.expires_in,
+    };
+    state
+        .pending
+        .lock()
+        .map_err(|_| Error::Other("состояние входа повреждено".into()))?
+        .insert(code.user_code.clone(), (provider, code));
+    Ok(view)
+}
+
+/// Ждёт подтверждения входа. Возвращает учётную запись (`gitlab.com`), токен остаётся в keychain.
+#[tauri::command]
+pub async fn auth_wait(user_code: String, state: State<'_, AppState>) -> Result<String> {
+    let (provider, code) = state
+        .pending
+        .lock()
+        .map_err(|_| Error::Other("состояние входа повреждено".into()))?
+        .remove(&user_code)
+        .ok_or(Error::Expired)?;
+    let store = state.store.clone();
+    blocking(move || {
+        DeviceFlow::new(provider.clone(), store.as_ref()).wait(&code, std::thread::sleep)?;
+        Ok(provider.account())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn auth_status(host: Host, state: State<'_, AppState>) -> Result<bool> {
+    auth::is_signed_in(&host.provider()?, state.store.as_ref())
+}
+
+#[tauri::command]
+pub fn auth_sign_out(host: Host, state: State<'_, AppState>) -> Result<()> {
+    auth::sign_out(&host.provider()?, state.store.as_ref())
+}
+
+#[tauri::command]
+pub async fn repo_clone(
+    url: String,
+    path: PathBuf,
+    host: Host,
+    state: State<'_, AppState>,
+) -> Result<Status> {
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || Repo::clone(&url, &path, Some(&credentials))?.status()).await
+}
+
+#[tauri::command]
+pub async fn repo_status(path: PathBuf) -> Result<Status> {
+    blocking(move || Repo::open(&path)?.status()).await
+}
+
+#[tauri::command]
+pub async fn repo_fetch(path: PathBuf, host: Host, state: State<'_, AppState>) -> Result<Status> {
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || {
+        let repo = Repo::open(&path)?;
+        repo.fetch(Some(&credentials))?;
+        repo.status()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_commit(
+    path: PathBuf,
+    message: String,
+    author_name: String,
+    author_email: String,
+) -> Result<Option<String>> {
+    let author = Author {
+        name: author_name,
+        email: author_email,
+    };
+    blocking(move || {
+        Ok(Repo::open(&path)?
+            .commit_all(&message, &author)?
+            .map(|oid| oid.to_string()))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_rebase(path: PathBuf, author_name: String, author_email: String) -> Result<RebaseOutcome> {
+    let author = Author {
+        name: author_name,
+        email: author_email,
+    };
+    blocking(move || Repo::open(&path)?.rebase_onto_upstream(&author)).await
+}
+
+#[tauri::command]
+pub async fn repo_push(path: PathBuf, host: Host, state: State<'_, AppState>) -> Result<PushOutcome> {
+    let credentials = credentials(&host, state.store.as_ref())?;
+    blocking(move || Repo::open(&path)?.push(Some(&credentials))).await
+}
