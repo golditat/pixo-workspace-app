@@ -1,4 +1,12 @@
-import type { ChangedFile, GitPort, PushResult, RebaseResult, RepoStatus } from '../../src';
+import type {
+    ChangedFile,
+    GitPort,
+    PushResult,
+    RebaseResult,
+    RepoStatus,
+    Resolutions,
+    Revision,
+} from '../../src';
 import { OfflineError } from '../../src';
 
 /** Фейковый git: рабочая копия и HEAD в памяти, сетевые ответы — по сценарию. */
@@ -12,6 +20,14 @@ export class FakeGit implements GitPort {
     rebaseResults: RebaseResult[] = [];
     pushResults: PushResult[] = [];
     calls: string[] = [];
+    /** Версии файлов для слияния при конфликте rebase. */
+    revisions: Record<Revision, Map<string, string>> = {
+        base: new Map(),
+        ours: new Map(),
+        theirs: new Map(),
+    };
+    /** С какими решениями вызывался rebase. */
+    resolutions: (Resolutions | undefined)[] = [];
 
     constructor(files: Record<string, string> = {}) {
         for (const [path, text] of Object.entries(files)) {
@@ -61,8 +77,13 @@ export class FakeGit implements GitPort {
         return this.offline ? Promise.reject(new OfflineError()) : Promise.resolve();
     }
 
-    rebase(): Promise<RebaseResult> {
+    readAt(revision: Revision, path: string): Promise<string | null> {
+        return Promise.resolve(this.revisions[revision].get(path) ?? null);
+    }
+
+    rebase(resolutions?: Resolutions): Promise<RebaseResult> {
         this.calls.push('rebase');
+        this.resolutions.push(resolutions);
         return Promise.resolve(this.rebaseResults.shift() ?? { kind: 'up-to-date' });
     }
 

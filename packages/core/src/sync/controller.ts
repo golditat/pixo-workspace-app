@@ -1,4 +1,12 @@
-import { commitPending, type GitPort, runSync, type SyncHooks, type SyncResult } from './engine';
+import type { FileChoices } from '../merge/file';
+import {
+    commitPending,
+    type FileConflict,
+    type GitPort,
+    runSync,
+    type SyncHooks,
+    type SyncResult,
+} from './engine';
 
 /** Правки пишутся на диск через 500 мс после последнего ввода (M1). */
 export const AUTOSAVE_DELAY_MS = 500;
@@ -34,6 +42,8 @@ export interface SyncState {
     pending: number;
     /** Файлы с конфликтом (phase = conflict). */
     conflictPaths: string[];
+    /** Что решить в каждом файле (phase = conflict). */
+    conflicts: FileConflict[];
     /** Причина отказа или текст ошибки (phase = rejected | error). */
     message: string | null;
 }
@@ -80,6 +90,7 @@ export class SyncController {
     private running: Promise<SyncResult | null> | null = null;
     private idleTimer: unknown = null;
     private autoTimer: unknown = null;
+    private choices: Record<string, FileChoices> = {};
 
     constructor(options: SyncControllerOptions) {
         this.options = options;
@@ -90,6 +101,7 @@ export class SyncController {
             lastSyncedAt: options.lastSyncedAt ?? null,
             pending: 0,
             conflictPaths: [],
+            conflicts: [],
             message: null,
         };
     }
@@ -128,6 +140,23 @@ export class SyncController {
         }
     }
 
+    /**
+     * Решить конфликты и синхронизировать. Решения копятся: если пока ждали, в `origin/main`
+     * появились новые правки, слияние пересчитается с теми же решениями.
+     */
+    resolve(choices: Record<string, FileChoices>): Promise<SyncResult | null> {
+        for (const [path, choice] of Object.entries(choices)) {
+            const prev = this.choices[path] ?? {};
+            this.choices[path] = {
+                ...prev,
+                ...choice,
+                fields: { ...prev.fields, ...choice.fields },
+                body: { ...prev.body, ...choice.body },
+            };
+        }
+        return this.sync();
+    }
+
     /** Синхронизировать сейчас. Повторный вызов во время синхронизации ждёт текущую. */
     sync(): Promise<SyncResult | null> {
         if (this.running) return this.running;
@@ -146,24 +175,33 @@ export class SyncController {
         try {
             const result = await runSync(this.git, {
                 clientVersion: this.options.clientVersion,
+                choices: this.choices,
                 ...(this.options.hooks ? { hooks: this.options.hooks } : {}),
             });
             const status = await this.git.status();
             const pending = status.changed + status.ahead;
             switch (result.kind) {
                 case 'synced':
+                    // Решения отработали — следующий конфликт начинается с чистого листа.
+                    this.choices = {};
                     this.set({
                         phase: 'idle',
                         lastSyncedAt: this.clock.now(),
                         pending,
                         conflictPaths: [],
+                        conflicts: [],
                     });
                     break;
                 case 'offline':
                     this.set({ phase: 'offline', pending });
                     break;
                 case 'conflict':
-                    this.set({ phase: 'conflict', pending, conflictPaths: result.paths });
+                    this.set({
+                        phase: 'conflict',
+                        pending,
+                        conflictPaths: result.files.map((file) => file.path),
+                        conflicts: result.files,
+                    });
                     break;
                 case 'rejected':
                     this.set({ phase: 'rejected', pending, message: result.reason });

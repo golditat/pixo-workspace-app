@@ -45,7 +45,7 @@ describe('store синхронизации', () => {
         expect(store.text).toBe('Синхронизировано только что');
         expect(git.log).toEqual([
             'docs: edit payouts/sbp-spec',
-            'task(TASK-0142): status todo → in-progress',
+            'task(TASK-0142): status todo → in-progress, body',
         ]);
         expect(Number(window.localStorage.getItem(LAST_SYNC_KEY))).toBeGreaterThan(0);
 
@@ -68,11 +68,28 @@ describe('store синхронизации', () => {
         expect((store.state as SyncState).phase).toBe('offline');
     });
 
-    it('конфликт', async () => {
+    it('конфликт: что решить, решение, синхронизация', async () => {
         const store = useSyncStore();
-        store.start(new DemoGit('conflict'));
+        const git = new DemoGit('conflict');
+        store.start(git);
         await store.sync();
         expect(store.text).toBe('Конфликт в 1 файле — нужно решение');
+        expect(store.conflicts).toHaveLength(1);
+        expect(store.conflicts[0]).toMatchObject({
+            path: 'tasks/TASK-0142.md',
+            fields: [{ path: 'status', ours: 'in-progress', theirs: 'in-review' }],
+            body: [{ index: 0 }],
+        });
+        await store.resolve({
+            'tasks/TASK-0142.md': { fields: { status: 'theirs' }, body: { 0: 'ours' } },
+        });
+        expect(store.conflicts).toEqual([]);
+        expect(store.text).toBe('Синхронизировано только что');
+        const text = git.file('tasks/TASK-0142.md') ?? '';
+        // Исполнитель слился сам, статус — их, описание — наше.
+        expect(text).toContain('assignee: alexey-k');
+        expect(text).toContain('status: in-review');
+        expect(text).toContain('через СБП');
     });
 
     it('без пространства — не подключено, синхронизация ничего не делает', async () => {
@@ -121,6 +138,8 @@ describe('TauriGit', () => {
         await git.status();
         await git.fetch();
         await git.rebase();
+        await git.rebase({ 'tasks/TASK-0142.md': 'x', 'a.md': null });
+        await git.readAt('base', 'tasks/TASK-0142.md');
         await git.push();
         expect(tauri.invoke.mock.calls).toEqual([
             ['repo_changes', { path: config.path }],
@@ -144,8 +163,19 @@ describe('TauriGit', () => {
                     path: config.path,
                     authorName: 'Мария Смирнова',
                     authorEmail: 'maria@example.com',
+                    resolutions: null,
                 },
             ],
+            [
+                'repo_rebase',
+                {
+                    path: config.path,
+                    authorName: 'Мария Смирнова',
+                    authorEmail: 'maria@example.com',
+                    resolutions: { 'tasks/TASK-0142.md': 'x', 'a.md': null },
+                },
+            ],
+            ['repo_read_at', { path: config.path, revision: 'base', file: 'tasks/TASK-0142.md' }],
             ['repo_push', { path: config.path, host: config.host }],
         ]);
     });

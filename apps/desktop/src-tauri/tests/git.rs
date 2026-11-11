@@ -482,3 +482,121 @@ fn unreachable_host_is_offline() {
         "после неудачного клона папка удалена"
     );
 }
+
+/// Критерий M1 через Rust: конфликт соседних строк решается готовым текстом из слияния в core.
+#[test]
+fn rebase_applies_resolutions_for_conflicting_files() {
+    use pixo_workspace_lib::git::{Resolutions, Revision};
+    let world = World::new();
+    let a = world.client("a");
+    let b = world.client("b");
+    edit(&a, "tasks/TASK-0142.md", "status: todo", "status: in-progress");
+    a.commit_all("a", &author("a")).unwrap();
+    a.push(None).unwrap();
+    edit(
+        &b,
+        "tasks/TASK-0142.md",
+        "assignee: ivan-petrov",
+        "assignee: alexey-k",
+    );
+    b.commit_all("b", &author("b")).unwrap();
+    b.fetch(None).unwrap();
+
+    // Три версии для слияния.
+    assert_eq!(
+        b.read_at(Revision::Base, "tasks/TASK-0142.md")
+            .unwrap()
+            .as_deref(),
+        Some(TASK)
+    );
+    assert!(b
+        .read_at(Revision::Ours, "tasks/TASK-0142.md")
+        .unwrap()
+        .unwrap()
+        .contains("alexey-k"));
+    assert!(b
+        .read_at(Revision::Theirs, "tasks/TASK-0142.md")
+        .unwrap()
+        .unwrap()
+        .contains("in-progress"));
+    assert_eq!(b.read_at(Revision::Theirs, "нет.md").unwrap(), None);
+
+    let merged = TASK
+        .replace("status: todo", "status: in-progress")
+        .replace("ivan-petrov", "alexey-k");
+    let mut resolutions = Resolutions::new();
+    resolutions.insert("tasks/TASK-0142.md".into(), Some(merged.clone()));
+    assert_eq!(
+        b.rebase_with_resolutions(&author("b"), &resolutions).unwrap(),
+        RebaseOutcome::Rebased { commits: 1 }
+    );
+    assert_eq!(read(&b, "tasks/TASK-0142.md"), merged);
+    assert_eq!(
+        b.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 1,
+            behind: 0
+        }
+    );
+    assert_eq!(b.push(None).unwrap(), PushOutcome::Pushed);
+
+    // Решение «удалить файл».
+    edit(&a, "workspace.yml", "version: 1", "version: 2");
+    a.commit_all("a2", &author("a")).unwrap();
+    a.fetch(None).unwrap();
+    a.rebase_onto_upstream(&author("a")).unwrap();
+    a.push(None).unwrap();
+    edit(&b, "workspace.yml", "version: 1", "version: 3");
+    b.commit_all("b2", &author("b")).unwrap();
+    b.fetch(None).unwrap();
+    let mut delete = Resolutions::new();
+    delete.insert("workspace.yml".into(), None);
+    assert!(matches!(
+        b.rebase_with_resolutions(&author("b"), &delete).unwrap(),
+        RebaseOutcome::Rebased { .. }
+    ));
+    assert!(!b.path().join("workspace.yml").exists());
+
+    // Решение не для того файла — конфликт остаётся, rebase отменён.
+    edit(&a, "tasks/TASK-0142.md", "status: in-progress", "status: done");
+    a.commit_all("a3", &author("a")).unwrap();
+    a.fetch(None).unwrap();
+    a.rebase_onto_upstream(&author("a")).unwrap();
+    a.push(None).unwrap();
+    edit(
+        &b,
+        "tasks/TASK-0142.md",
+        "status: in-progress",
+        "status: in-review",
+    );
+    b.commit_all("b3", &author("b")).unwrap();
+    b.fetch(None).unwrap();
+    let mut wrong = Resolutions::new();
+    wrong.insert("другой.md".into(), Some("x".into()));
+    assert_eq!(
+        b.rebase_with_resolutions(&author("b"), &wrong).unwrap(),
+        RebaseOutcome::Conflict {
+            paths: vec!["tasks/TASK-0142.md".into()]
+        }
+    );
+    assert_eq!(
+        Repository::open(b.path()).unwrap().state(),
+        git2::RepositoryState::Clean
+    );
+}
+
+#[test]
+fn read_at_without_upstream_or_commits() {
+    use pixo_workspace_lib::git::Revision;
+    let dir = TempDir::new().unwrap();
+    Repository::init(dir.path()).unwrap();
+    let repo = Repo::open(dir.path()).unwrap();
+    for revision in [Revision::Base, Revision::Ours, Revision::Theirs] {
+        assert_eq!(repo.read_at(revision, "a.md").unwrap(), None);
+    }
+    assert!(matches!(
+        repo.read_at(Revision::Ours, "../x"),
+        Err(Error::BadPath(_))
+    ));
+}

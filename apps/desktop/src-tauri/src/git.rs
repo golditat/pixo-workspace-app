@@ -58,6 +58,21 @@ pub enum ChangeState {
     Deleted,
 }
 
+/// Версия файла для слияния.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Revision {
+    /// Общий предок локальной ветки и `origin/main`.
+    Base,
+    /// Локальная ветка.
+    Ours,
+    /// `origin/main`.
+    Theirs,
+}
+
+/// Готовое содержимое файлов для rebase: путь → текст, `None` — удалить.
+pub type Resolutions = std::collections::HashMap<String, Option<String>>;
+
 /// Чем закончился rebase на `origin/main`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -231,6 +246,36 @@ impl Repo {
         Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
     }
 
+    /// Файл на общей базе, на локальной ветке или в `origin/main`; `None` — его там нет.
+    pub fn read_at(&self, revision: Revision, path: &str) -> Result<Option<String>> {
+        let relative = checked_path(path)?;
+        let oid = match revision {
+            Revision::Ours => self.head_oid()?,
+            Revision::Theirs => self.upstream_oid()?,
+            Revision::Base => match (self.head_oid()?, self.upstream_oid()?) {
+                (Some(local), Some(upstream)) => match self.repo.merge_base(local, upstream) {
+                    Ok(oid) => Some(oid),
+                    Err(error) if error.code() == ErrorCode::NotFound => None,
+                    Err(error) => return Err(error.into()),
+                },
+                _ => None,
+            },
+        };
+        let Some(oid) = oid else { return Ok(None) };
+        self.read_blob(oid, &relative)
+    }
+
+    fn read_blob(&self, commit: Oid, relative: &Path) -> Result<Option<String>> {
+        let tree = self.repo.find_commit(commit)?.tree()?;
+        let entry = match tree.get_path(relative) {
+            Ok(entry) => entry,
+            Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let blob = self.repo.find_blob(entry.id())?;
+        Ok(Some(String::from_utf8_lossy(blob.content()).into_owned()))
+    }
+
     /// Файл в рабочей копии; `None` — его нет.
     pub fn read_work(&self, path: &str) -> Result<Option<String>> {
         let full = self.path().join(checked_path(path)?);
@@ -287,6 +332,16 @@ impl Repo {
 
     /// Перекладывает локальные коммиты на `origin/main`. Рабочая копия должна быть чистой.
     pub fn rebase_onto_upstream(&self, author: &Author) -> Result<RebaseOutcome> {
+        self.rebase_with_resolutions(author, &Resolutions::new())
+    }
+
+    /// Rebase, в котором конфликт в файле из `resolutions` решается готовым текстом
+    /// (`None` — удалить файл). Готовый текст считает слияние в `@pixo/core` (M1).
+    pub fn rebase_with_resolutions(
+        &self,
+        author: &Author,
+        resolutions: &Resolutions,
+    ) -> Result<RebaseOutcome> {
         if self.status()?.changed > 0 {
             return Err(Error::DirtyWorktree);
         }
@@ -319,7 +374,31 @@ impl Repo {
         let mut commits = 0;
         while let Some(operation) = rebase.next() {
             operation?;
-            let index = self.repo.index()?;
+            let mut index = self.repo.index()?;
+            if index.has_conflicts() {
+                for path in conflict_paths(&index)? {
+                    let Some(content) = resolutions.get(&path) else {
+                        continue;
+                    };
+                    let relative = checked_path(&path)?;
+                    let full = self.path().join(&relative);
+                    index.conflict_remove(&relative)?;
+                    match content {
+                        Some(text) => {
+                            if let Some(dir) = full.parent() {
+                                std::fs::create_dir_all(dir).map_err(|e| Error::Other(e.to_string()))?;
+                            }
+                            std::fs::write(&full, text).map_err(|e| Error::Other(e.to_string()))?;
+                            index.add_path(&relative)?;
+                        }
+                        None => {
+                            let _ = std::fs::remove_file(&full);
+                            let _ = index.remove_path(&relative);
+                        }
+                    }
+                }
+                index.write()?;
+            }
             if index.has_conflicts() {
                 let paths = conflict_paths(&index)?;
                 rebase.abort()?;

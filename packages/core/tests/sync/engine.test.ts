@@ -3,6 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { commitPending, runSync } from '../../src';
 import { FakeGit, TASK } from './fake-git';
 
+/** Конфликт rebase в задаче: у нас `ours`, у них `theirs` (замены строк в TASK). */
+function conflicted(ours: string, theirs: string, theirsFrom?: string): FakeGit {
+    const git = new FakeGit();
+    git.ahead = 1;
+    git.rebaseResults.push({ kind: 'conflict', paths: ['tasks/TASK-0142.md'] });
+    const path = 'tasks/TASK-0142.md';
+    git.revisions.base.set(path, TASK);
+    git.revisions.ours.set(path, TASK.replace(/^status: todo$/m, ours));
+    const from = theirsFrom ?? 'status: todo';
+    git.revisions.theirs.set(path, TASK.replace(from, theirs));
+    return git;
+}
+
 const options = { clientVersion: '0.1.0' };
 
 describe('коммиты изменений', () => {
@@ -100,16 +113,51 @@ describe('цикл синхронизации', () => {
         await expect(runSync(git, options)).rejects.toThrow('repository not found');
     });
 
-    it('конфликт при rebase — стоп до решения', async () => {
+    it('конфликт одного поля — стоп до решения, push не делается', async () => {
+        const git = conflicted('status: in-progress', 'status: done');
+        const result = await runSync(git, options);
+        expect(result).toMatchObject({ kind: 'conflict', commits: 0 });
+        expect(result.kind === 'conflict' && result.files[0]).toMatchObject({
+            path: 'tasks/TASK-0142.md',
+            fields: [{ path: 'status', base: 'todo', ours: 'in-progress', theirs: 'done' }],
+        });
+        expect(git.calls).not.toContain('push');
+    });
+
+    it('разные поля одной задачи — слияние без диалога, rebase с готовым текстом', async () => {
+        const git = conflicted(
+            'status: in-progress',
+            'assignee: alexey-k',
+            'assignee: ivan-petrov',
+        );
+        expect(await runSync(git, options)).toEqual({ kind: 'synced', commits: 0, pushed: true });
+        const merged = git.resolutions[1]?.['tasks/TASK-0142.md'] ?? '';
+        expect(merged).toContain('status: in-progress');
+        expect(merged).toContain('assignee: alexey-k');
+    });
+
+    it('решение человека применяется при следующей синхронизации', async () => {
+        const git = conflicted('status: in-progress', 'status: done');
+        const result = await runSync(git, {
+            ...options,
+            choices: { 'tasks/TASK-0142.md': { fields: { status: 'theirs' } } },
+        });
+        expect(result).toMatchObject({ kind: 'synced', pushed: true });
+        expect(git.resolutions[1]?.['tasks/TASK-0142.md']).toContain('status: done');
+    });
+
+    it('rebase снова и снова упирается в конфликт — отдаётся как конфликт', async () => {
         const git = new FakeGit();
         git.ahead = 1;
-        git.rebaseResults.push({ kind: 'conflict', paths: ['tasks/TASK-0142.md'] });
+        for (let i = 0; i < 6; i += 1)
+            git.rebaseResults.push({ kind: 'conflict', paths: ['a.md'] });
+        git.revisions.ours.set('a.md', 'x');
+        git.revisions.theirs.set('a.md', 'x');
         expect(await runSync(git, options)).toEqual({
             kind: 'conflict',
             commits: 0,
-            paths: ['tasks/TASK-0142.md'],
+            files: [{ path: 'a.md', status: 'conflict', fields: [], body: [], whole: null }],
         });
-        expect(git.calls).not.toContain('push');
     });
 
     it('хуки: после rebase и перед push', async () => {

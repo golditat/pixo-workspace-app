@@ -7,6 +7,7 @@ const base: SyncState = {
     lastSyncedAt: null,
     pending: 0,
     conflictPaths: [],
+    conflicts: [],
     message: null,
 };
 const NOW = Date.UTC(2026, 10, 4, 12, 0);

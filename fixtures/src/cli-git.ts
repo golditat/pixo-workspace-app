@@ -1,9 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { join } from 'node:path';
 
-import type { ChangedFile, GitPort, PushResult, RebaseResult, RepoStatus } from '@pixo/core';
+import type {
+    ChangedFile,
+    GitPort,
+    PushResult,
+    RebaseResult,
+    RepoStatus,
+    Resolutions,
+    Revision,
+} from '@pixo/core';
 import { OfflineError } from '@pixo/core';
 
 /**
@@ -99,18 +107,52 @@ export class CliGit implements GitPort {
         }
     }
 
-    rebase(): Promise<RebaseResult> {
+    readAt(revision: Revision, path: string): Promise<string | null> {
+        try {
+            const rev =
+                revision === 'ours'
+                    ? 'HEAD'
+                    : revision === 'theirs'
+                      ? 'origin/main'
+                      : this.git('merge-base', 'HEAD', 'origin/main');
+            return Promise.resolve(this.raw('show', `${rev}:${path}`));
+        } catch {
+            return Promise.resolve(null);
+        }
+    }
+
+    rebase(resolutions: Resolutions = {}): Promise<RebaseResult> {
         const before = this.git('rev-parse', 'HEAD');
         const upstream = this.git('rev-parse', 'origin/main');
         if (this.isAncestor(upstream, before)) return Promise.resolve({ kind: 'up-to-date' });
-        try {
-            this.git('rebase', '--quiet', 'origin/main');
-        } catch {
-            const paths = this.git('diff', '--name-only', '--diff-filter=U')
-                .split('\n')
-                .filter(Boolean);
-            this.git('rebase', '--abort');
-            return Promise.resolve({ kind: 'conflict', paths });
+        let step: () => void = () => this.git('rebase', '--quiet', 'origin/main');
+        for (;;) {
+            try {
+                step();
+                break;
+            } catch {
+                const paths = this.git('diff', '--name-only', '--diff-filter=U')
+                    .split('\n')
+                    .filter(Boolean);
+                const unresolved = paths.filter((path) => !(path in resolutions));
+                if (paths.length === 0 || unresolved.length > 0) {
+                    this.git('rebase', '--abort');
+                    return Promise.resolve({
+                        kind: 'conflict',
+                        paths: unresolved.length > 0 ? unresolved : paths,
+                    });
+                }
+                for (const path of paths) {
+                    const text = resolutions[path];
+                    if (text === null || text === undefined) {
+                        this.git('rm', '--quiet', '--force', '--', path);
+                    } else {
+                        writeFileSync(join(this.dir, path), text);
+                        this.git('add', '--', path);
+                    }
+                }
+                step = () => this.git('-c', 'core.editor=true', 'rebase', '--continue');
+            }
         }
         if (this.isAncestor(before, upstream)) return Promise.resolve({ kind: 'fast-forwarded' });
         const commits = Number(this.git('rev-list', '--count', 'origin/main..HEAD'));

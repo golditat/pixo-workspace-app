@@ -144,12 +144,32 @@ describe('контроллер синхронизации', () => {
         });
 
         const conflict = setup();
-        conflict.git.rebaseResults.push({ kind: 'conflict', paths: ['tasks/TASK-0142.md'] });
+        const path = 'tasks/TASK-0142.md';
+        conflict.git.rebaseResults.push({ kind: 'conflict', paths: [path] });
+        conflict.git.revisions.base.set(path, 'status: todo\n');
+        conflict.git.revisions.ours.set(path, 'status: done\n');
+        conflict.git.revisions.theirs.set(path, 'status: in-review\n');
         await conflict.controller.sync();
         expect(conflict.controller.state).toMatchObject({
             phase: 'conflict',
-            conflictPaths: ['tasks/TASK-0142.md'],
+            conflictPaths: [path],
         });
+        // Файл без frontmatter: конфликт в теле, один фрагмент.
+        expect(conflict.controller.state.conflicts[0]).toMatchObject({
+            body: [{ index: 0, ours: 'status: done\n', theirs: 'status: in-review\n' }],
+        });
+        // Решение копится и применяется при следующей синхронизации.
+        conflict.git.rebaseResults.push({ kind: 'conflict', paths: [path] });
+        conflict.git.ahead = 1;
+        await conflict.controller.resolve({ [path]: { body: { 0: 'theirs' } } });
+        expect(conflict.controller.state).toMatchObject({
+            phase: 'idle',
+            conflicts: [],
+            conflictPaths: [],
+        });
+        expect(conflict.git.resolutions.at(-1)).toEqual({ [path]: 'status: in-review\n' });
+        await conflict.controller.resolve({ 'a.md': { fields: { x: 'ours' } } });
+        await conflict.controller.resolve({ 'a.md': { body: { 0: 'both' } } });
 
         const rejected = setup();
         rejected.git.ahead = 1;

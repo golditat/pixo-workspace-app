@@ -1,4 +1,12 @@
-import type { ChangedFile, GitPort, PushResult, RebaseResult, RepoStatus } from '@pixo/core';
+import type {
+    ChangedFile,
+    GitPort,
+    PushResult,
+    RebaseResult,
+    RepoStatus,
+    Resolutions,
+    Revision,
+} from '@pixo/core';
 import { OfflineError } from '@pixo/core';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -62,8 +70,16 @@ export class TauriGit implements GitPort {
         await call('repo_fetch', { ...this.repo, host: this.config.host });
     }
 
-    rebase(): Promise<RebaseResult> {
-        return call('repo_rebase', { ...this.repo, ...this.author });
+    readAt(revision: Revision, file: string): Promise<string | null> {
+        return call('repo_read_at', { ...this.repo, revision, file });
+    }
+
+    rebase(resolutions?: Resolutions): Promise<RebaseResult> {
+        return call('repo_rebase', {
+            ...this.repo,
+            ...this.author,
+            resolutions: resolutions ?? null,
+        });
     }
 
     push(): Promise<PushResult> {
