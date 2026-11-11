@@ -22,7 +22,8 @@
         "format": "prettier --write .",
         "test:e2e": "pnpm --filter @pixo/desktop test:e2e",
         "workspace:new": "pnpm --silent --filter @pixo/workspace-template space",
-        "release:mac": "pnpm --filter @pixo/desktop release:mac"
+        "release:mac": "pnpm --filter @pixo/desktop release:mac",
+        "release:model": "pnpm --filter @pixo/desktop release:model"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.5",

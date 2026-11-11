@@ -35,6 +35,7 @@ pnpm fixtures:large # 10 000 файлов в fixtures/.generated (--files, --see
 cd apps/desktop/src-tauri && cargo test   # git-слой и вход
 pnpm workspace:new  # новое пространство из шаблона (templates/workspace/README.md)
 pnpm release:mac    # релиз macOS со своего Mac (docs/pilot.md)
+pnpm release:model  # модель смыслового поиска — на зеркало GitLab (docs/pilot.md)
 ```
 
 Вход на хостинг: токеном доступа (`api`, `write_repository`) или OAuth device flow — client_id

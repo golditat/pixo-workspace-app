@@ -9,9 +9,11 @@ import {
     taskRows,
 } from '@pixo/core';
 
+import type { Embedder } from './embedder';
 import { type Fragment, fragmentFile, KIND_LABELS, kindOf, type SearchKind } from './fragments';
 import { fuzzyScore } from './fuzzy';
 import { oramaTokenizer, stem, words } from './tokenize';
+import { reciprocalRankFusion, VectorIndex, vectorKey } from './vectors';
 
 const SCHEMA = {
     path: 'string',
@@ -57,6 +59,10 @@ export interface SearchResult {
     errors: { token: string; message: string }[];
     /** Время поиска, мс. */
     elapsed: number;
+    /** Файлы по содержимому в порядке релевантности (группы — по типам, здесь — общий порядок). */
+    ranked: string[];
+    /** `hybrid` — полнотекст и смысловой поиск вместе; `fulltext` — только слова. */
+    mode: 'fulltext' | 'hybrid';
 }
 
 export interface SearchOptions {
@@ -70,6 +76,61 @@ export interface SearchOptions {
 }
 
 const ORDER: SearchKind[] = ['task', 'doc', 'sprint', 'template'];
+
+/** Сколько фрагментов брать из каждого списка перед слиянием рангов. */
+const FUSION_DEPTH = 50;
+/** Сколько символов фрагмента отдавать модели (e5 читает до 512 токенов). */
+const PASSAGE_CHARS = 1500;
+
+/** Кэш векторов между запусками (в приложении — IndexedDB): ключ — модель + текст. */
+export interface VectorCache {
+    get(key: string): Promise<Float32Array | undefined>;
+    set(key: string, vector: Float32Array): Promise<void>;
+}
+
+/**
+ * Шаблоны `.aiignore` по правилам .gitignore: `/` в начале — от корня, без `/` — на любой глубине,
+ * `/` в конце — папка целиком. Отрицания `!` не поддерживаются (пропускаются).
+ */
+export function parseAiIgnore(text: string): string[] {
+    return text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !line.startsWith('#') && !line.startsWith('!'))
+        .map((line) => {
+            let glob = line.endsWith('/') ? `${line}**` : line;
+            if (glob.startsWith('/')) return glob.slice(1);
+            if (!glob.slice(0, -1).includes('/')) glob = `**/${glob}`;
+            return glob;
+        });
+}
+
+/** Glob: `**` — любые папки, `*` — в пределах папки, `?` — один символ. */
+export function matchesGlob(path: string, glob: string): boolean {
+    let source = '';
+    for (let i = 0; i < glob.length; i += 1) {
+        const ch = glob[i] ?? '';
+        if (ch === '*' && glob[i + 1] === '*') {
+            if (glob[i + 2] === '/') {
+                source += '(?:.*/)?';
+                i += 2;
+            } else {
+                source += '.*';
+                i += 1;
+            }
+        } else if (ch === '*') source += '[^/]*';
+        else if (ch === '?') source += '[^/]';
+        else source += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+    return new RegExp(`^${source}$`).test(path);
+}
+
+function passage(fragment: Fragment): string {
+    return [fragment.title, fragment.heading, fragment.text]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, PASSAGE_CHARS);
+}
 const SNIPPET = 60;
 
 function commentTask(path: string): string | null {
@@ -89,6 +150,10 @@ export class SearchIndex {
     private titles = new Map<string, { kind: SearchKind; title: string }>();
     /** Задачи по номеру — комментарии `comments/<ID>/…` относятся к ним. */
     private taskById = new Map<string, string>();
+    private fragments = new Map<string, Fragment>();
+    private vectors = new VectorIndex();
+    /** Шаблоны `.aiignore`: эти пути в векторы не попадают, только в полнотекст (M5). */
+    private aiIgnore: string[] = [];
 
     private static empty(): Db {
         return create({ schema: SCHEMA, components: { tokenizer: oramaTokenizer() } });
@@ -98,6 +163,72 @@ export class SearchIndex {
         return this.titles.size;
     }
 
+    /** Шаблоны `.aiignore`; уже посчитанные векторы закрытых путей удаляются. */
+    setAiIgnore(globs: readonly string[]): void {
+        this.aiIgnore = [...globs];
+        for (const [id, fragment] of this.fragments)
+            if (this.ignored(fragment.path)) this.vectors.delete(id);
+    }
+
+    private ignored(path: string): boolean {
+        return this.aiIgnore.some((glob) => matchesGlob(path, glob));
+    }
+
+    /** Сколько фрагментов уже с векторами и сколько всего может их иметь. */
+    vectorStatus(): { done: number; total: number } {
+        let total = 0;
+        for (const fragment of this.fragments.values())
+            if (!this.ignored(fragment.path)) total += 1;
+        return { done: this.vectors.size, total };
+    }
+
+    /**
+     * Векторы для фрагментов, у которых их ещё нет, — пачками, с кэшем. `shouldStop` — прервать
+     * (пришли изменения или новый поиск). Возвращает, сколько посчитано.
+     */
+    async embedPending(
+        embedder: Embedder,
+        options: {
+            batch?: number;
+            cache?: VectorCache;
+            onProgress?: (done: number, total: number) => void;
+            shouldStop?: () => boolean;
+        } = {},
+    ): Promise<number> {
+        const batch = options.batch ?? 16;
+        const pending = [...this.fragments.values()].filter(
+            (f) => !this.ignored(f.path) && !this.vectors.has(f.id),
+        );
+        let count = 0;
+        for (let i = 0; i < pending.length; i += batch) {
+            if (options.shouldStop?.()) break;
+            const chunk = pending.slice(i, i + batch).filter((f) => this.fragments.get(f.id) === f);
+            const keys = chunk.map((f) => vectorKey(embedder.model, passage(f)));
+            const cached = await Promise.all(
+                keys.map((key) => options.cache?.get(key) ?? Promise.resolve(undefined)),
+            );
+            const missing = chunk.filter((_, j) => cached[j] === undefined);
+            const computed = await embedder.embed(missing.map(passage), 'passage');
+            let m = 0;
+            for (let j = 0; j < chunk.length; j += 1) {
+                const fragment = chunk[j] as Fragment;
+                let vector = cached[j];
+                if (vector === undefined) {
+                    vector = computed[m++];
+                    if (!vector) continue;
+                    await options.cache?.set(keys[j] ?? '', vector);
+                }
+                // Файл могли изменить, пока считали, — тогда вектор уже не нужен.
+                if (this.fragments.get(fragment.id) === fragment)
+                    this.vectors.set(fragment.id, fragment.path, vector);
+            }
+            count += chunk.length;
+            const status = this.vectorStatus();
+            options.onProgress?.(status.done, status.total);
+        }
+        return count;
+    }
+
     /** Полная сборка индекса по всем файлам. */
     build(files: ReadonlyMap<string, string>): void {
         this.db = SearchIndex.empty();
@@ -105,6 +236,10 @@ export class SearchIndex {
         this.fragmentIds.clear();
         this.titles.clear();
         this.taskById.clear();
+        this.fragments.clear();
+        this.vectors = new VectorIndex();
+        const aiIgnore = files.get('.aiignore');
+        if (aiIgnore !== undefined) this.aiIgnore = parseAiIgnore(aiIgnore);
         const fragments: Fragment[] = [];
         for (const path of this.texts.keys()) fragments.push(...this.prepare(path));
         this.insertAll(fragments);
@@ -115,6 +250,9 @@ export class SearchIndex {
      * пересобирает свою задачу.
      */
     update(changes: ReadonlyMap<string, string | null>): void {
+        const aiIgnore = changes.get('.aiignore');
+        if (aiIgnore !== undefined)
+            this.setAiIgnore(aiIgnore === null ? [] : parseAiIgnore(aiIgnore));
         const affected = new Set<string>();
         for (const [path, text] of changes) {
             if (!path.endsWith('.md')) continue;
@@ -128,7 +266,11 @@ export class SearchIndex {
         }
         for (const path of affected) {
             const old = this.fragmentIds.get(path) ?? [];
-            for (const id of old) void remove(this.db, id);
+            for (const id of old) {
+                void remove(this.db, id);
+                this.fragments.delete(id);
+                this.vectors.delete(id);
+            }
             this.fragmentIds.delete(path);
             this.titles.delete(path);
             for (const [id, p] of this.taskById) if (p === path) this.taskById.delete(id);
@@ -138,7 +280,10 @@ export class SearchIndex {
 
     /** Вставка по одному: со стандартными компонентами Orama работает синхронно. */
     private insertAll(fragments: readonly Fragment[]): void {
-        for (const fragment of fragments) void insert(this.db, fragment);
+        for (const fragment of fragments) {
+            void insert(this.db, fragment);
+            this.fragments.set(fragment.id, fragment);
+        }
     }
 
     private prepare(path: string): Fragment[] {
@@ -201,11 +346,7 @@ export class SearchIndex {
         };
     }
 
-    search(query: string, options: SearchOptions): SearchResult {
-        const started = performance.now();
-        const { text, allowed, errors } = this.filtered(query, options);
-        const titleLimit = options.titleLimit ?? 5;
-        const contentLimit = options.contentLimit ?? 20;
+    private titleHits(text: string, allowed: Set<string> | null, limit: number): TitleHit[] {
         const titles: TitleHit[] = [];
         if (text.trim()) {
             const queryStems = words(text).map((w) => stem(w.word));
@@ -223,48 +364,102 @@ export class SearchIndex {
             }
             titles.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
         }
+        return titles.slice(0, limit);
+    }
 
-        const groups: SearchGroup[] = [];
-        if (text.trim()) {
-            const found = search(this.db, {
-                term: text,
-                properties: ['title', 'heading', 'text'],
-                boost: { title: 3, heading: 2 },
-                limit: contentLimit * 5,
-            }) as { hits: { score: number; document: Fragment }[] };
-            const stems = new Set(words(text).map((w) => stem(w.word)));
-            const seen = new Set<string>();
-            const byKind = new Map<SearchKind, ContentHit[]>();
-            let total = 0;
-            for (const hit of found.hits) {
-                const doc = hit.document;
-                if (allowed && !allowed.has(doc.path)) continue;
-                // Один файл — один лучший фрагмент.
-                if (seen.has(doc.path) || total >= contentLimit) continue;
-                seen.add(doc.path);
-                total += 1;
-                const list = byKind.get(doc.kind) ?? [];
-                list.push({
-                    path: doc.path,
-                    kind: doc.kind,
-                    title: doc.title,
-                    heading: doc.heading,
-                    line: doc.line,
-                    snippet: snippet(doc.text || doc.heading || doc.title, stems),
-                    score: hit.score,
-                });
-                byKind.set(doc.kind, list);
-            }
-            for (const kind of ORDER) {
-                const hits = byKind.get(kind);
-                if (hits?.length) groups.push({ kind, label: KIND_LABELS[kind], hits });
-            }
+    /** Полнотекст: фрагменты по убыванию веса BM25 (Orama, морфология). */
+    private fulltext(text: string, limit: number): { fragment: Fragment; score: number }[] {
+        const found = search(this.db, {
+            term: text,
+            properties: ['title', 'heading', 'text'],
+            boost: { title: 3, heading: 2 },
+            limit,
+        }) as { hits: { score: number; document: Fragment }[] };
+        return found.hits.map((hit) => ({ fragment: hit.document, score: hit.score }));
+    }
+
+    /** Группы результатов: один лучший фрагмент на файл, не больше `limit` файлов. */
+    private grouped(
+        ranked: readonly { fragment: Fragment; score: number }[],
+        text: string,
+        allowed: Set<string> | null,
+        limit: number,
+    ): { groups: SearchGroup[]; ranked: string[] } {
+        const stems = new Set(words(text).map((w) => stem(w.word)));
+        const seen = new Set<string>();
+        const byKind = new Map<SearchKind, ContentHit[]>();
+        for (const { fragment: doc, score } of ranked) {
+            if (allowed && !allowed.has(doc.path)) continue;
+            if (seen.has(doc.path) || seen.size >= limit) continue;
+            seen.add(doc.path);
+            const list = byKind.get(doc.kind) ?? [];
+            list.push({
+                path: doc.path,
+                kind: doc.kind,
+                title: doc.title,
+                heading: doc.heading,
+                line: doc.line,
+                snippet: snippet(doc.text || doc.heading || doc.title, stems),
+                score,
+            });
+            byKind.set(doc.kind, list);
         }
+        const groups: SearchGroup[] = [];
+        for (const kind of ORDER) {
+            const hits = byKind.get(kind);
+            if (hits?.length) groups.push({ kind, label: KIND_LABELS[kind], hits });
+        }
+        return { groups, ranked: [...seen] };
+    }
+
+    /** Поиск Ctrl K по полнотексту — синхронно, без модели. */
+    search(query: string, options: SearchOptions): SearchResult {
+        const started = performance.now();
+        const { text, allowed, errors } = this.filtered(query, options);
+        const contentLimit = options.contentLimit ?? 20;
+        const content = text.trim()
+            ? this.grouped(this.fulltext(text, contentLimit * 5), text, allowed, contentLimit)
+            : { groups: [], ranked: [] };
         return {
-            titles: titles.slice(0, titleLimit),
-            groups,
+            titles: this.titleHits(text, allowed, options.titleLimit ?? 5),
+            ...content,
             errors,
             elapsed: performance.now() - started,
+            mode: 'fulltext',
+        };
+    }
+
+    /**
+     * Гибридный поиск (M5): полнотекст и близость векторов, слияние рангов (RRF). Векторов ещё нет
+     * или модели нет — как обычный поиск. Файлы из `.aiignore` находятся только полнотекстом.
+     */
+    async searchHybrid(
+        query: string,
+        options: SearchOptions,
+        embedder: Embedder | null,
+    ): Promise<SearchResult> {
+        const started = performance.now();
+        const { text, allowed, errors } = this.filtered(query, options);
+        if (!embedder || this.vectors.size === 0 || !text.trim())
+            return this.search(query, options);
+        const contentLimit = options.contentLimit ?? 20;
+        const [vector] = await embedder.embed([text], 'query');
+        const lexical = this.fulltext(text, FUSION_DEPTH);
+        const semantic = vector ? this.vectors.search(vector, FUSION_DEPTH, allowed) : [];
+        const fused = reciprocalRankFusion([
+            lexical.map((h) => h.fragment.id),
+            semantic.map((h) => h.id),
+        ]);
+        const ranked = fused.flatMap((id, i) => {
+            const fragment = this.fragments.get(id);
+            return fragment ? [{ fragment, score: fused.length - i }] : [];
+        });
+        return {
+            titles: this.titleHits(text, allowed, options.titleLimit ?? 5),
+            ...this.grouped(ranked, text, allowed, contentLimit),
+            errors,
+            elapsed: performance.now() - started,
+            mode: 'hybrid',
         };
     }
 }

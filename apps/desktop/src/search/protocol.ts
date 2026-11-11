@@ -4,9 +4,18 @@ import type { SearchOptions, SearchResult } from '@pixo/search';
 export type SearchRequest =
     | { type: 'build'; files: [string, string][] }
     | { type: 'update'; changes: [string, string | null][] }
+    | { type: 'aiignore'; text: string | null }
+    | { type: 'semantic' }
     | { type: 'search'; id: number; query: string; options: SearchOptions };
 
-export interface SearchResponse {
-    id: number;
-    result: SearchResult;
-}
+/** Смысловой поиск (M5): выключен, качаем модель, считаем векторы, готов, ошибка. */
+export type SemanticStatus =
+    | { state: 'off' }
+    | { state: 'loading'; percent: number }
+    | { state: 'indexing'; done: number; total: number }
+    | { state: 'ready' }
+    | { state: 'error'; message: string };
+
+export type SearchResponse =
+    | { type: 'result'; id: number; result: SearchResult }
+    | { type: 'status'; status: SemanticStatus };

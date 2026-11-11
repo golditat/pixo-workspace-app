@@ -11,7 +11,8 @@
         "typecheck": "vue-tsc --noEmit -p tsconfig.json",
         "tauri": "tauri",
         "test:e2e": "playwright test",
-        "release:mac": "bash release/mac.sh"
+        "release:mac": "bash release/mac.sh",
+        "release:model": "node release/model.ts"
     },
     "dependencies": {
         "@codemirror/autocomplete": "^6.20.4",
@@ -32,6 +33,7 @@
         "@tauri-apps/plugin-updater": "^2.14.1",
         "lucide-vue-next": "^0.577.0",
         "mermaid": "^12.3.0",
+        "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
         "pinia": "^3.0.4",
         "vue": "^3.5.44"
     },
@@ -40,6 +42,7 @@
         "@tauri-apps/cli": "^2.12.4",
         "@vitejs/plugin-vue": "^6.0.10",
         "@vue/test-utils": "^2.5.1",
+        "fake-indexeddb": "^6.2.7",
         "happy-dom": "^21.0.4",
         "vite": "^7.3.7",
         "vue-tsc": "^3.3.14"
