@@ -55,7 +55,8 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
   дважды отменялась через 15 минут без единого шага — раннер не выдаётся (вероятно, минуты Actions).
 - **P-04** — PR #4 (`feat/P-04-parsers`, база — P-03).
 - **P-05** — PR #5 (`feat/P-05-workspace-demo`, база — P-04).
-- **P-06** — PR (`feat/P-06-git-layer`, база — P-05). Стек: после мёрджей — rebase на main.
+- **P-06** — PR #6 (`feat/P-06-git-layer`, база — P-05).
+- **P-07** — PR (`feat/P-07-sync`, база — P-06). Стек: после мёрджей — rebase на main.
 - Tauri build на macOS иногда отменяется через 15 минут без шагов — сбой раннеров GitHub (не минуты:
   в #5 прошёл). Лечится `gh run rerun <id> --failed`.
 - После `pnpm add` пакета, который vite берёт как необязательный peer (`yaml`, `tsx`), node_modules
@@ -131,3 +132,15 @@ Node 26, git, `gh` (авторизован), Rust stable через rustup (`~/.
 - Rebase запускать от ссылки `refs/heads/main`, а не от хэша — иначе ветка не передвигается.
 - Clone — через init + `core.autocrlf=false` + fetch + checkout: на Windows системный git ставит
   `autocrlf=true`, libgit2 его читает и портит LF (тест `tests/crlf.rs`).
+
+Решения P-07 (пользователь просил не спрашивать):
+
+- Один коммит на файл: сообщение — из диффа HEAD ↔ рабочая копия (`describeChange`), так переживает
+  перезапуск. Группы файлов в одном коммите (переименование со ссылками) — добавит P-12.
+- Хуки цикла: `afterRebase` — нумерация черновиков (P-09), `beforePush` — policy-check (P-20) и уход
+  на утверждение; конфликт — стоп и список файлов (P-08).
+- «Нет сети» в Rust: классы Net/Http/Ssl/Ssh, а в clone/fetch/push ещё и Os (connection refused).
+- Статус пока в шапке слева от кнопки; на макете он внизу колонки дерева — перенести в P-10.
+- Пространство (путь, хостинг, автор) — из `localStorage['pixo.workspace']`, пока нет первого запуска
+  (M1, п. 1). Вне Tauri — `DemoGit` (две правки, `?sync=offline|conflict`), на нём e2e.
+- В тестах desktop свой `localStorage` (`tests/setup.ts`): Node 25+ перекрывает хранилище happy-dom.

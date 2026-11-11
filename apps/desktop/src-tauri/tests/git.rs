@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use git2::Repository;
 use pixo_workspace_lib::auth::GitCredentials;
 use pixo_workspace_lib::error::Error;
-use pixo_workspace_lib::git::{Author, PushOutcome, RebaseOutcome, Repo, Status};
+use pixo_workspace_lib::git::{Author, ChangeState, ChangedFile, PushOutcome, RebaseOutcome, Repo, Status};
 use pixo_workspace_lib::secret::Secret;
 use tempfile::TempDir;
 
@@ -372,4 +372,113 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
         }
     }
     files
+}
+
+#[test]
+fn changes_read_and_commit_selected_paths() {
+    let world = World::new();
+    let repo = world.client("a");
+    edit(&repo, "tasks/TASK-0142.md", "status: todo", "status: done");
+    fs::write(repo.path().join("tasks/TASK-0143.md"), "новая\n").unwrap();
+    fs::remove_file(repo.path().join("workspace.yml")).unwrap();
+    assert_eq!(
+        repo.changes().unwrap(),
+        vec![
+            ChangedFile {
+                path: "tasks/TASK-0142.md".into(),
+                state: ChangeState::Modified
+            },
+            ChangedFile {
+                path: "tasks/TASK-0143.md".into(),
+                state: ChangeState::Added
+            },
+            ChangedFile {
+                path: "workspace.yml".into(),
+                state: ChangeState::Deleted
+            },
+        ]
+    );
+    assert_eq!(
+        repo.read_head("tasks/TASK-0142.md").unwrap().as_deref(),
+        Some(TASK)
+    );
+    assert!(repo
+        .read_work("tasks/TASK-0142.md")
+        .unwrap()
+        .unwrap()
+        .contains("status: done"));
+    assert_eq!(repo.read_head("tasks/TASK-0143.md").unwrap(), None);
+    assert_eq!(repo.read_work("workspace.yml").unwrap(), None);
+
+    // Коммит одного файла и одного удаления: третий остаётся вне коммита.
+    repo.commit_paths(
+        &["tasks/TASK-0142.md".into()],
+        "task(TASK-0142): status todo → done",
+        &author("a"),
+    )
+    .unwrap()
+    .unwrap();
+    repo.commit_paths(
+        &["workspace.yml".into()],
+        "config: delete workspace.yml",
+        &author("a"),
+    )
+    .unwrap();
+    assert_eq!(
+        repo.changes().unwrap(),
+        vec![ChangedFile {
+            path: "tasks/TASK-0143.md".into(),
+            state: ChangeState::Added
+        }]
+    );
+    assert_eq!(
+        repo.status().unwrap(),
+        Status {
+            changed: 1,
+            ahead: 2,
+            behind: 0
+        }
+    );
+    assert!(repo
+        .read_head("tasks/TASK-0142.md")
+        .unwrap()
+        .unwrap()
+        .contains("status: done"));
+    assert_eq!(
+        repo.commit_paths(&["tasks/TASK-0142.md".into()], "пусто", &author("a"))
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn paths_outside_repository_are_refused() {
+    let world = World::new();
+    let repo = world.client("a");
+    for bad in ["../secret", "/etc/passwd", "", "tasks/../../x"] {
+        assert!(matches!(repo.read_work(bad), Err(Error::BadPath(_))), "{bad}");
+        assert!(matches!(repo.read_head(bad), Err(Error::BadPath(_))), "{bad}");
+        assert!(matches!(
+            repo.commit_paths(&[bad.into()], "x", &author("a")),
+            Err(Error::BadPath(_))
+        ));
+    }
+}
+
+#[test]
+fn unreachable_host_is_offline() {
+    let dir = TempDir::new().unwrap();
+    let error = Repo::clone(
+        "http://127.0.0.1:9/pixo/knowledge.git",
+        &dir.path().join("x"),
+        None,
+    )
+    .err()
+    .expect("клон с недоступного хоста должен упасть");
+    assert!(matches!(error, Error::Offline(_)), "{error:?}");
+    assert_eq!(error.kind(), "offline");
+    assert!(
+        !dir.path().join("x").exists(),
+        "после неудачного клона папка удалена"
+    );
 }

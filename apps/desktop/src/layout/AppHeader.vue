@@ -1,15 +1,34 @@
 <script setup lang="ts">
-import { ChevronRight, RefreshCw, Search } from 'lucide-vue-next';
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
+import { Check, ChevronRight, CircleAlert, RefreshCw, Search, WifiOff } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 
 import { PxButton, PxInput, PxKbd } from '../ui';
 
-const { breadcrumbs = [], pendingChanges = 0 } = defineProps<{
+// none — ещё ни разу не синхронизировано: без иконки.
+export type SyncTone = 'none' | 'ok' | 'offline' | 'problem';
+
+const {
+    breadcrumbs = [],
+    pendingChanges = 0,
+    syncStatus = '',
+    syncTone = 'ok',
+    syncing = false,
+    syncDisabled = false,
+} = defineProps<{
     // Путь к открытому документу: последний элемент — сам документ.
     breadcrumbs?: string[];
     // Сколько локальных изменений ждут отправки.
     pendingChanges?: number;
+    // «Синхронизировано 2 минуты назад», «Нет сети — работаем локально».
+    syncStatus?: string;
+    syncTone?: SyncTone;
+    syncing?: boolean;
+    syncDisabled?: boolean;
 }>();
+
+const statusIcon = computed(
+    () => ({ none: null, ok: Check, offline: WifiOff, problem: CircleAlert })[syncTone],
+);
 
 const query = defineModel<string>('query', { default: '' });
 
@@ -75,9 +94,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                 <PxKbd>Ctrl K</PxKbd>
             </template>
         </PxInput>
+        <span
+            v-if="syncStatus"
+            class="app-header__status"
+            :class="`app-header__status--${syncTone}`"
+            role="status"
+        >
+            <component
+                :is="statusIcon"
+                v-if="statusIcon && !syncing"
+                :size="14"
+                :stroke-width="1.8"
+                aria-hidden="true"
+            />
+            {{ syncStatus }}
+        </span>
         <PxButton
             variant="secondary"
             size="sm"
+            :loading="syncing"
+            :disabled="syncDisabled"
             @click="emit('sync')"
         >
             <template #icon>
@@ -135,6 +171,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
 .app-header__search {
     flex: 0 1 var(--search-w);
+}
+
+.app-header__status {
+    display: flex;
+    flex: 0 1 auto;
+    gap: var(--space-4);
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    font: var(--text-caption);
+    font-weight: 600;
+    color: var(--text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-header__status--ok svg {
+    color: var(--success-text);
+}
+
+.app-header__status--offline,
+.app-header__status--problem {
+    color: var(--warning-text);
 }
 
 .app-header__pending {
