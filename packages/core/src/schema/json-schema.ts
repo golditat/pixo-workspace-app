@@ -7,6 +7,7 @@ import { commentSchema } from './comment';
 import { docSchema } from './doc';
 import { sprintSchema } from './sprint';
 import { taskSchema } from './task';
+import { viewSchema } from './view';
 import { workspaceSchema } from './workspace';
 
 interface SchemaEntry {
@@ -25,6 +26,7 @@ export const JSON_SCHEMA_ENTRIES = {
     comment: { schema: commentSchema, title: 'Frontmatter комментария', files: 'comments/**/*.md' },
     sprint: { schema: sprintSchema, title: 'Frontmatter спринта', files: 'sprints/*.md' },
     doc: { schema: docSchema, title: 'Frontmatter документа', files: 'docs/**/*.md' },
+    view: { schema: viewSchema, title: 'Общий вид списка задач', files: 'views/*.yml' },
     'artifact-meta': {
         schema: artifactMetaSchema,
         title: 'Метаданные артефакта (script#artifact-meta)',

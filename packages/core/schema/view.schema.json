@@ -1,0 +1,96 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Общий вид списка задач",
+    "description": "Файлы: views/*.yml. Сгенерировано из @pixo/core — не править руками.",
+    "type": "object",
+    "properties": {
+        "version": {
+            "type": "number",
+            "const": 1
+        },
+        "name": {
+            "type": "string",
+            "minLength": 1
+        },
+        "filter": {
+            "type": "string"
+        },
+        "columns": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": [
+                    "id",
+                    "title",
+                    "type",
+                    "status",
+                    "assignee",
+                    "epic",
+                    "sprint",
+                    "estimate",
+                    "due",
+                    "tags",
+                    "score",
+                    "updated"
+                ]
+            }
+        },
+        "sort": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string",
+                    "enum": [
+                        "id",
+                        "title",
+                        "type",
+                        "status",
+                        "assignee",
+                        "epic",
+                        "sprint",
+                        "estimate",
+                        "due",
+                        "tags",
+                        "score",
+                        "updated"
+                    ]
+                },
+                "order": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ]
+                }
+            },
+            "required": [
+                "field",
+                "order"
+            ],
+            "additionalProperties": false
+        },
+        "group": {
+            "type": "string",
+            "enum": [
+                "id",
+                "title",
+                "type",
+                "status",
+                "assignee",
+                "epic",
+                "sprint",
+                "estimate",
+                "due",
+                "tags",
+                "score",
+                "updated"
+            ]
+        }
+    },
+    "required": [
+        "version",
+        "name"
+    ],
+    "additionalProperties": false
+}

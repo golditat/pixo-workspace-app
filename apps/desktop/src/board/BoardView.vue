@@ -21,7 +21,9 @@ const emit = defineEmits<{
     create: [title: string, status: string | undefined];
 }>();
 
-const scope = defineModel<'all' | 'mine'>('scope', { required: true });
+const scope = defineModel<'board' | 'list' | 'mine'>('scope', { required: true });
+
+defineSlots<{ list?: () => unknown }>();
 const filter = defineModel<BoardFilter>('filter', { required: true });
 
 const subtitle = computed(() => {
@@ -165,42 +167,52 @@ function submitCreate(): void {
                 v-model="scope"
                 label="Какие задачи показать"
                 :options="[
-                    { value: 'all', label: 'Доска' },
+                    { value: 'board', label: 'Доска' },
+                    { value: 'list', label: 'Список' },
                     { value: 'mine', label: 'Мои задачи' },
                 ]"
             />
-            <span
-                class="board__divider"
-                aria-hidden="true"
-            />
-            <PxChip
-                v-for="epic in epics"
-                :key="epic.id"
-                selectable
-                :selected="filter.epic === epic.id"
-                @update:selected="(on) => setEpic(epic.id, on)"
-            >
-                Эпик: {{ epic.label }}
-            </PxChip>
-            <PxChip
-                v-for="type in TYPES"
-                :key="type.id"
-                selectable
-                :selected="(filter.types ?? []).includes(type.id)"
-                @update:selected="(on) => setType(type.id, on)"
-            >
-                {{ type.label }}
-            </PxChip>
-            <PxChip
-                selectable
-                :selected="filter.unassigned ?? false"
-                @update:selected="setUnassigned"
-            >
-                Без исполнителя
-            </PxChip>
+            <template v-if="scope !== 'list'">
+                <span
+                    class="board__divider"
+                    aria-hidden="true"
+                />
+                <PxChip
+                    v-for="epic in epics"
+                    :key="epic.id"
+                    selectable
+                    :selected="filter.epic === epic.id"
+                    @update:selected="(on) => setEpic(epic.id, on)"
+                >
+                    Эпик: {{ epic.label }}
+                </PxChip>
+                <PxChip
+                    v-for="type in TYPES"
+                    :key="type.id"
+                    selectable
+                    :selected="(filter.types ?? []).includes(type.id)"
+                    @update:selected="(on) => setType(type.id, on)"
+                >
+                    {{ type.label }}
+                </PxChip>
+                <PxChip
+                    selectable
+                    :selected="filter.unassigned ?? false"
+                    @update:selected="setUnassigned"
+                >
+                    Без исполнителя
+                </PxChip>
+            </template>
         </div>
 
-        <div class="board__columns">
+        <slot
+            v-if="scope === 'list'"
+            name="list"
+        />
+        <div
+            v-else
+            class="board__columns"
+        >
             <section
                 v-for="column in board.columns"
                 :key="column.status.id"

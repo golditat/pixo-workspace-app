@@ -6,6 +6,7 @@ import { COMMENT_STEM, commentSchema } from './comment';
 import { docSchema } from './doc';
 import { sprintSchema } from './sprint';
 import { createTaskSchema, taskSchema } from './task';
+import { viewSchema } from './view';
 import type { Workspace } from './workspace';
 import { workspaceSchema } from './workspace';
 
@@ -18,6 +19,7 @@ export type FileKind =
     | 'comment'
     | 'sprint'
     | 'doc'
+    | 'view'
     | 'artifact';
 
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -35,6 +37,7 @@ export function detectFileKind(path: string): FileKind | null {
     if (path === 'workspace.yml') return 'workspace';
     if (path === 'access.yml') return 'access';
     if (/^agents\/[^/]+\.yml$/.test(path)) return 'agent';
+    if (/^views\/[^/]+\.yml$/.test(path)) return 'view';
     if (/^tasks\/_drafts\/[^/]+\.md$/.test(path)) return 'task-draft';
     if (/^tasks\/[^/]+\.md$/.test(path)) return 'task';
     if (/^comments\/.+\/[^/]+\.md$/.test(path)) return 'comment';
@@ -122,6 +125,8 @@ function schemaFor(kind: Exclude<FileKind, 'artifact'>, context: FileCheckContex
             return sprintSchema;
         case 'doc':
             return docSchema;
+        case 'view':
+            return viewSchema;
     }
 }
 

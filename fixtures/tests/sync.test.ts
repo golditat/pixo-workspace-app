@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import {
     createComment,
     createDraftTask,
+    DEFAULT_STATUSES,
+    describeBulk,
     describeMove,
+    planBulk,
     planLinkRewrite,
     planMove,
     runSync,
@@ -382,5 +385,32 @@ describe('комментарии файлами (P-15)', () => {
         expect(
             checkWorkspace(readWorkspace(a.dir)).filter((i) => i.path.startsWith('comments/')),
         ).toEqual([]);
+    });
+});
+
+describe('массовые изменения в списке (P-17)', () => {
+    it('критерий: массовое изменение = 1 коммит', async () => {
+        const { a } = world();
+        await runSync(a, options);
+        const before = Number(a.git('rev-list', '--count', 'HEAD'));
+        const files = new Map<string, string>();
+        for (const path of await a.list('tasks'))
+            if (path.endsWith('.md')) files.set(path, (await a.readWork(path)) ?? '');
+        const selected = ['tasks/TASK-0147.md', 'tasks/TASK-0151.md', 'tasks/TASK-0155.md'];
+        const action = { kind: 'set', field: 'assignee', value: 'ivan-petrov' } as const;
+        const plan = planBulk(files, selected, action, { statuses: DEFAULT_STATUSES });
+        for (const [path, text] of plan.texts) await a.writeWork(path, text);
+        const result = await runSync(a, {
+            ...options,
+            groups: [
+                { paths: [...plan.texts.keys()], summary: describeBulk(action, plan.texts.size) },
+            ],
+        });
+        expect(result).toMatchObject({ kind: 'synced', commits: 1, pushed: true });
+        expect(Number(a.git('rev-list', '--count', 'HEAD')) - before).toBe(1);
+        expect(a.git('log', '-1', '--format=%s')).toBe('tasks: set assignee ivan-petrov (3)');
+        const changed = a.git('show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort();
+        expect(changed).toEqual(selected);
+        for (const path of selected) expect(read(a, path)).toContain('assignee: ivan-petrov');
     });
 });

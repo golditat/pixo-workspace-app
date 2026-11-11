@@ -50,8 +50,8 @@ export const useBoardStore = defineStore('board', () => {
         }),
     );
 
-    /** «Доска» — все, «Мои задачи» — где я исполнитель. */
-    const scope = ref<'all' | 'mine'>('all');
+    /** «Доска» — все, «Список» — таблица (P-17), «Мои задачи» — доска, где я исполнитель. */
+    const scope = ref<'board' | 'list' | 'mine'>('board');
     const filter = ref<BoardFilter>({ epic: null, types: [], unassigned: false });
     const board = computed(() =>
         filterBoard(full.value, {

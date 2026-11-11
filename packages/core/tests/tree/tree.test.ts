@@ -62,8 +62,8 @@ describe('дерево workspace-demo', () => {
             'sprints',
             'templates',
         ]);
-        expect(all.slice(4, 6).map((n) => n.path)).toEqual(['agents', 'comments']);
-        expect(new Set(all.slice(6).map((n) => n.path))).toEqual(
+        expect(all.slice(4, 7).map((n) => n.path)).toEqual(['agents', 'comments', 'views']);
+        expect(new Set(all.slice(7).map((n) => n.path))).toEqual(
             new Set(['.aiignore', 'access.yml', 'CLAUDE.md', 'workspace.yml']),
         );
         expect(all.find((n) => n.path === 'agents')?.hidden).toBe(true);

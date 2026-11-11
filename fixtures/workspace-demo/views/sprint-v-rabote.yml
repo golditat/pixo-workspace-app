@@ -1,0 +1,6 @@
+version: 1
+name: Спринт — в работе
+filter: "sprint:2026-S22 is:open -status:todo"
+columns: [id, title, status, assignee, estimate, score]
+sort: { field: score, order: desc }
+group: assignee

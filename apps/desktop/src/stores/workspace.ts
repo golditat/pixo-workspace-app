@@ -226,6 +226,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         await changed();
     }
 
+    /** Несколько файлов одной операцией — один коммит (массовые действия в списке задач). */
+    async function saveGroup(changes: ReadonlyMap<string, string>, summary: string): Promise<void> {
+        if (!port.value || changes.size === 0) return;
+        const next = new Map(texts.value);
+        for (const [path, text] of changes) {
+            await port.value.write(path, text);
+            next.set(path, text);
+        }
+        texts.value = next;
+        if (selected.value && changes.has(selected.value))
+            openText.value = changes.get(selected.value) ?? null;
+        onGroup.value({ paths: [...changes.keys()], summary });
+        await changed();
+    }
+
     /** Роль участника из `access.yml`; нет в списке — `null`. */
     function roleOf(login: string): string | null {
         return members.value.find((m) => m.login === login)?.role ?? null;
@@ -420,6 +435,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         openText,
         openLink,
         save,
+        saveGroup,
         roleOf,
         createTaskFromSelection,
         port,

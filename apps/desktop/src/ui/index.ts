@@ -12,6 +12,7 @@ export { default as PxIconButton } from './PxIconButton.vue';
 export { default as PxInput } from './PxInput.vue';
 export { default as PxKbd } from './PxKbd.vue';
 export { default as PxModal } from './PxModal.vue';
+export { default as PxPopover } from './PxPopover.vue';
 export type { PxSegmentedOption } from './PxSegmented.vue';
 export { default as PxSegmented } from './PxSegmented.vue';
 export { default as PxSpinner } from './PxSpinner.vue';
