@@ -6,6 +6,11 @@
 
 ### Added
 
+- P-32: policy-check для агентов (GitLab): коммиты бота проверяются по одному — агент из трейлера
+  `Agent:`, правила из его `agents/<имя>.yml`, `.aiignore` и `workspace.yml` целевой ветки, даже если MR
+  их меняет; коммит бота без трейлера — запрещён. `review` — метка и ревьюеры из `notify` агента
+  (иначе лиды), все `auto` у агента — автомёрдж. Таблица действий показывает коммит и агента.
+  Для `review` у людей тоже назначаются ревьюеры — лиды (настройки — ещё и админы).
 - P-31: `workspace-mcp` (`@pixo/mcp`) — MCP-сервер по stdio для агентов: `search`, `read_doc`,
   `read_task`, `list_tasks`, `create_task`, `update_task`, `comment`, `edit_doc`, `write_artifact`,
   `find_duplicates`, `git_events`. Доступны только инструменты из конфига агента; каждое чтение и запись

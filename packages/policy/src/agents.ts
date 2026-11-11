@@ -57,6 +57,11 @@ export function agentDecision(
     if (action.name === 'file.delete') return deny('агенты не удаляют файлы');
     if (matchesAny(path, aiIgnoreDeny(rules.aiIgnore))) return deny(`${path} закрыт .aiignore`);
     if (!matchesAny(path, rules.config.access.write ?? [])) return deny(`${path} вне access.write`);
+    if (action.name === 'task.create') {
+        const by = readFrontmatter(action.after ?? '')?.data.created_by;
+        if (by !== `agent:${rules.name}`)
+            return deny(`created_by ${typeof by === 'string' ? by : '—'} — не agent:${rules.name}`);
+    }
     if (action.field && FROZEN_FIELDS.has(action.field))
         return deny(`поле ${action.field} не меняется`);
     if (action.name === 'comment.create' || action.name === 'comment.edit') {

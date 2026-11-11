@@ -1,4 +1,5 @@
 export * from './actions';
+export * from './agent-check';
 export * from './agents';
 export * from './check';
 export * from './glob';
