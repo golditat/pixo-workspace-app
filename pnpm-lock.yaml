@@ -102,6 +102,9 @@ importers:
       '@pixo/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@pixo/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@tauri-apps/api':
         specifier: ^2.12.4
         version: 2.12.4
@@ -163,7 +166,21 @@ importers:
 
   packages/policy: {}
 
-  packages/search: {}
+  packages/search:
+    dependencies:
+      '@orama/orama':
+        specifier: 3.1.18
+        version: 3.1.18
+      '@orama/stemmers':
+        specifier: 3.1.18
+        version: 3.1.18
+      '@pixo/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@pixo/fixtures':
+        specifier: workspace:*
+        version: link:../../fixtures
 
 packages:
 
@@ -583,6 +600,14 @@ packages:
 
   '@one-ini/wasm@0.2.1':
     resolution: {integrity: sha512-TUqERXGNTifZ9y2g3wPxQrw3HpHv/02DsW3D90T9x0hhonrL1ZqpSmNrU2XkoIq0fP1N6gZfVQzy2Fw1ZvGBNg==}
+
+  '@orama/orama@3.1.18':
+    resolution: {integrity: sha512-a61ljmRVVyG5MC/698C8/FfFDw5a8LOIvyOLW5fztgUXqUpc1jOfQzOitSCbge657OgXXThmY3Tk8fpiDb4UcA==}
+    engines: {node: '>= 20.0.0'}
+
+  '@orama/stemmers@3.1.18':
+    resolution: {integrity: sha512-xXs5fpiUvBs4jJZtnayJmUSomdxxiwwwvTbAzPHSyI6geLM7bxXHgpVlYz4JeMBycHX8bHF7j9m7F35BxhuZ8g==}
+    engines: {node: '>= 20.0.0'}
 
   '@playwright/test@1.64.1':
     resolution: {integrity: sha512-IaYGml/nSOiZWROfPtuIL7neuu9qDOZ3TNvNljUIrhDMxiGTgPjzj/g9p9RxpS2tSepPDRY+UwAaEeiKtUvIAg==}
@@ -2956,6 +2981,10 @@ snapshots:
       fastq: 1.20.3
 
   '@one-ini/wasm@0.2.1': {}
+
+  '@orama/orama@3.1.18': {}
+
+  '@orama/stemmers@3.1.18': {}
 
   '@playwright/test@1.64.1':
     dependencies:

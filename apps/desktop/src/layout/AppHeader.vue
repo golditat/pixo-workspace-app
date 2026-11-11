@@ -74,27 +74,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                 </span>
             </template>
         </nav>
-        <PxInput
-            ref="search"
-            v-model="query"
-            class="app-header__search"
-            type="search"
-            size="sm"
-            label="Поиск"
-            hide-label
-            placeholder="Поиск или вопрос к базе знаний"
-        >
-            <template #prefix>
-                <Search
-                    :size="18"
-                    :stroke-width="2"
-                    aria-hidden="true"
-                />
-            </template>
-            <template #suffix>
-                <PxKbd>Ctrl K</PxKbd>
-            </template>
-        </PxInput>
+        <slot name="search">
+            <PxInput
+                ref="search"
+                v-model="query"
+                class="app-header__search"
+                type="search"
+                size="sm"
+                label="Поиск"
+                hide-label
+                placeholder="Поиск или вопрос к базе знаний"
+            >
+                <template #prefix>
+                    <Search
+                        :size="18"
+                        :stroke-width="2"
+                        aria-hidden="true"
+                    />
+                </template>
+                <template #suffix>
+                    <PxKbd>Ctrl K</PxKbd>
+                </template>
+            </PxInput>
+        </slot>
         <span
             v-if="syncStatus"
             class="app-header__status"

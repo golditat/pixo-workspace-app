@@ -10,6 +10,7 @@ const {
     size = 'md',
     type = 'text',
     disabled = false,
+    inputAttrs = {},
 } = defineProps<{
     label?: string;
     // Подпись есть, но только для вспомогательных технологий (поле поиска в шапке).
@@ -21,6 +22,8 @@ const {
     size?: 'sm' | 'md';
     type?: 'text' | 'search' | 'email' | 'url';
     disabled?: boolean;
+    // Атрибуты самого поля: role, aria-* для поля с подсказками (поиск Ctrl K).
+    inputAttrs?: Record<string, string | boolean | undefined>;
 }>();
 
 const model = defineModel<string>({ default: '' });
@@ -74,6 +77,7 @@ defineExpose({
                 :disabled="disabled"
                 :aria-invalid="error ? true : undefined"
                 :aria-describedby="note ? noteId : undefined"
+                v-bind="inputAttrs"
             />
             <span
                 v-if="$slots.suffix"

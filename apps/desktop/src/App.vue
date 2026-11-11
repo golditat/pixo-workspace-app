@@ -25,10 +25,12 @@ import AppShell from './layout/AppShell.vue';
 import type { SectionId } from './layout/sections';
 import TaskList from './list/TaskList.vue';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
+import SearchBox from './search/SearchBox.vue';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
+import { useSearchStore } from './stores/search';
 import { useSyncStore } from './stores/sync';
 import { useTaskStore } from './stores/task';
 import { useWorkspaceStore } from './stores/workspace';
@@ -38,7 +40,6 @@ import TaskView from './tasks/TaskView.vue';
 import { PxBanner, PxButton, PxEmptyState } from './ui';
 
 const section = ref<SectionId>('docs');
-const query = ref('');
 
 const sync = useSyncStore();
 const workspace = useWorkspaceStore();
@@ -47,6 +48,13 @@ const notifications = useNotificationsStore();
 const board = useBoardStore();
 const list = useListStore();
 const importer = useImportStore();
+const search = useSearchStore();
+
+/** Результат поиска: задача — карточка, документ — в разделе документов. */
+function openSearchHit(path: string): void {
+    section.value = 'docs';
+    workspace.select(path);
+}
 const importOpen = ref(false);
 async function startImport(): Promise<void> {
     await importer.open();
@@ -272,7 +280,6 @@ const syncTone = computed<SyncTone>(() => {
         </template>
         <template #header>
             <AppHeader
-                v-model:query="query"
                 :breadcrumbs="breadcrumbs"
                 :pending-changes="sync.pending"
                 :syncing="sync.syncing"
@@ -281,6 +288,13 @@ const syncTone = computed<SyncTone>(() => {
                 @sync="sync.sync()"
                 @resolve="conflictOpen = true"
             >
+                <template #search>
+                    <SearchBox
+                        v-model="search.query"
+                        :result="search.result"
+                        @open="openSearchHit"
+                    />
+                </template>
                 <template #actions>
                     <NotificationsMenu
                         :items="notifications.items"
