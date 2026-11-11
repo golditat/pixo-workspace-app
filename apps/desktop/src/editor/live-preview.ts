@@ -22,6 +22,52 @@ export const linkOpener = Facet.define<(target: string) => void, (target: string
     combine: (values) => values[0] ?? (() => {}),
 });
 
+/**
+ * Встраивание артефакта `![[x.artifact]]` отдельной строкой — песочница (P-38). Функция монтирует
+ * рамку в элемент и возвращает, как её убрать; нет функции — встраивание остаётся подписью.
+ */
+export type ArtifactMount = (target: string, el: HTMLElement) => () => void;
+export const artifactMount = Facet.define<ArtifactMount, ArtifactMount | null>({
+    combine: (values) => values[0] ?? null,
+});
+
+/** Строка — только встраивание артефакта: `![[x.artifact]]`; вернёт цель или `null`. */
+export function artifactEmbedTarget(line: string): string | null {
+    const match = /^\s*!\[\[([^\]|#\n]+\.artifact)(?:\|[^\]\n]*)?\]\]\s*$/.exec(line);
+    return match?.[1]?.trim() ?? null;
+}
+
+const unmounts = new WeakMap<HTMLElement, () => void>();
+
+class ArtifactWidget extends WidgetType {
+    constructor(
+        readonly target: string,
+        readonly mount: ArtifactMount,
+    ) {
+        super();
+    }
+    override eq(other: ArtifactWidget): boolean {
+        return other.target === this.target && other.mount === this.mount;
+    }
+    toDOM(): HTMLElement {
+        const box = document.createElement('div');
+        box.className = 'cm-artifact';
+        unmounts.set(box, this.mount(this.target, box));
+        return box;
+    }
+    override destroy(dom: HTMLElement): void {
+        unmounts.get(dom)?.();
+        unmounts.delete(dom);
+    }
+    override get estimatedHeight(): number {
+        return 420;
+    }
+    // Клики и ввод внутри артефакта — его, а не редактора.
+    override ignoreEvent(): boolean {
+        return true;
+    }
+}
+
 const WIKI = /(!?)\[\[([^\]|#\n]+)((?:#[^\]|\n]*)?)((?:\|[^\]\n]*)?)\]\]/g;
 const HIDE = Decoration.replace({});
 
@@ -154,6 +200,12 @@ function inlineDecorations(view: EditorView): DecorationSet {
             if (insideCode(state, start)) continue;
             const isActive = onActiveLine(state, active, start, end);
             if (match[1] === '!' && !isActive) {
+                // Артефакт отдельной строкой рисует блок песочницы (blockDecorations).
+                if (
+                    state.facet(artifactMount) &&
+                    artifactEmbedTarget(state.doc.lineAt(start).text) !== null
+                )
+                    continue;
                 ranges.push(
                     Decoration.replace({ widget: new EmbedWidget(target) }).range(start, end),
                 );
@@ -339,6 +391,19 @@ function blockDecorations(state: EditorState): DecorationSet {
                     );
                 }
                 return false;
+            }
+            const mount = state.facet(artifactMount);
+            if (mount && node.name === 'Paragraph') {
+                const line = state.doc.lineAt(node.from);
+                const target = artifactEmbedTarget(line.text);
+                if (target && line.to >= node.to && !selected(line.from, line.to))
+                    ranges.push(
+                        Decoration.replace({
+                            widget: new ArtifactWidget(target, mount),
+                            block: true,
+                        }).range(line.from, line.to),
+                    );
+                if (target) return false;
             }
             if (node.name === 'Table') {
                 const from = state.doc.lineAt(node.from).from;

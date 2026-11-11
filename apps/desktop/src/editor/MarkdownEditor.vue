@@ -16,7 +16,13 @@ import {
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 
 import { linkSource, memberSource, slashSource } from './completion';
-import { linkOpener, linkResolver, livePreview } from './live-preview';
+import {
+    type ArtifactMount,
+    artifactMount,
+    linkOpener,
+    linkResolver,
+    livePreview,
+} from './live-preview';
 import { revealField, revealLine } from './reveal';
 import { editorTheme, markdownHighlight } from './theme';
 import type { EditorMode } from './types';
@@ -28,6 +34,7 @@ const {
     members = [],
     resolve = () => true,
     reveal = null,
+    mountArtifact = null,
 } = defineProps<{
     // Текст файла целиком, как на диске. Новый текст — новый документ (история правок сбрасывается).
     text: string;
@@ -38,6 +45,8 @@ const {
     resolve?: (target: string) => boolean;
     // Перейти к строке (сноска «Спросить»); новый `nonce` — новый переход.
     reveal?: { line: number; nonce: number } | null;
+    // Песочница для `![[x.artifact]]` в «Просмотре» (P-38); нет — встраивание подписью.
+    mountArtifact?: ArtifactMount | null;
 }>();
 
 const emit = defineEmits<{
@@ -58,6 +67,7 @@ function linkExtensions() {
     return [
         linkResolver.of((target) => resolve(target)),
         linkOpener.of((target) => emit('openLink', target)),
+        ...(mountArtifact ? [artifactMount.of(mountArtifact)] : []),
     ];
 }
 

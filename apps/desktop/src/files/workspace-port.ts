@@ -235,6 +235,16 @@ export function demoWorkspace(): MemoryWorkspace {
     const files = Object.fromEntries(
         Object.entries(modules).map(([path, text]) => [path.slice(prefix.length), text]),
     );
+    // `?sandbox-check=1` — тестовый артефакт безопасности песочницы (e2e, P-38).
+    if (new URLSearchParams(window.location.search).has('sandbox-check')) {
+        const checks = import.meta.glob<string>('../../../../fixtures/artifacts/*', {
+            query: '?raw',
+            import: 'default',
+            eager: true,
+        });
+        for (const [path, text] of Object.entries(checks))
+            files[`docs/${path.slice(path.lastIndexOf('/') + 1)}`] = text;
+    }
     // `?tasks=1000` — ещё столько выдуманных задач в активном спринте: замер доски (M3, НФТ).
     const extra = Number(new URLSearchParams(window.location.search).get('tasks') ?? 0);
     Object.assign(files, syntheticTasks(Math.min(Math.max(extra, 0), 5000)));

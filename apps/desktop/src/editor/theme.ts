@@ -49,6 +49,11 @@ export const editorTheme = EditorView.theme({
         accentColor: 'var(--primary)',
         cursor: 'pointer',
     },
+    '.cm-artifact': {
+        padding: 'var(--space-8) 0',
+        whiteSpace: 'normal',
+        fontFamily: 'var(--font-sans)',
+    },
     '.cm-embed': {
         display: 'inline-block',
         padding: 'var(--space-8) var(--space-12)',

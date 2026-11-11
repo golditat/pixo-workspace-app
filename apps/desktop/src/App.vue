@@ -12,15 +12,18 @@ import {
     type SlashCommand,
     type TreeNode,
 } from '@pixo/core';
-import { ChevronLeft, FileText } from 'lucide-vue-next';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { ChevronLeft, FileCode, FileText } from 'lucide-vue-next';
+import { getActivePinia } from 'pinia';
+import { computed, createApp, nextTick, onMounted, ref, watch } from 'vue';
 
 import AgentConfigView from './agent/AgentConfigView.vue';
 import ProposalsView from './agent/ProposalsView.vue';
+import ArtifactFrame from './artifacts/ArtifactFrame.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
 import ConnectView from './connect/ConnectView.vue';
+import type { ArtifactMount } from './editor/live-preview';
 import CompareDialog from './files/CompareDialog.vue';
 import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
@@ -43,6 +46,7 @@ import SprintView from './sprints/SprintView.vue';
 import { useAccessStore } from './stores/access';
 import { useAgentStore } from './stores/agent';
 import { useAgentConfigStore } from './stores/agent-config';
+import { useArtifactStore } from './stores/artifacts';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
@@ -94,6 +98,29 @@ watch(
     },
     { immediate: true },
 );
+
+/**
+ * Песочница артефакта в «Просмотре» документа (P-38): `![[x.artifact]]` → рамка ArtifactFrame,
+ * смонтированная своим приложением Vue с общим Pinia (виджет CodeMirror живёт вне дерева App).
+ */
+const artifacts = useArtifactStore();
+const pinia = getActivePinia();
+let artifactApps = 0;
+const mountArtifact: ArtifactMount = (target, el) => {
+    const path = artifacts.pathOf(target);
+    if (!path || !pinia) {
+        el.textContent = `Артефакт «${target}» не найден`;
+        el.classList.add('cm-embed');
+        return () => {};
+    }
+    const app = createApp(ArtifactFrame, { path });
+    // Своё пространство id (useId): иначе совпадут с основным приложением и подписи окон спутаются.
+    artifactApps += 1;
+    app.config.idPrefix = `artifact-${artifactApps}`;
+    app.use(pinia);
+    app.mount(el);
+    return () => app.unmount();
+};
 
 /** «Создать ветку»: команда — в буфер обмена. */
 async function copyBranch(command: string): Promise<void> {
@@ -798,11 +825,36 @@ const syncTone = computed<SyncTone>(() => {
             @agent="launchOnTask"
         />
         <div
+            v-else-if="openFile && openFile.path.endsWith('.artifact.html') && !taskSource"
+            class="app__artifact"
+        >
+            <div class="app__back">
+                <PxButton
+                    variant="ghost"
+                    size="sm"
+                    @click="taskSource = true"
+                >
+                    <template #icon>
+                        <FileCode
+                            :size="16"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    Исходник
+                </PxButton>
+            </div>
+            <ArtifactFrame
+                :key="openFile.path"
+                :path="openFile.path"
+            />
+        </div>
+        <div
             v-else-if="openFile && workspace.openText !== null"
             class="app__document"
         >
             <div
-                v-if="task.card || sprints.sprint"
+                v-if="task.card || sprints.sprint || openFile.path.endsWith('.artifact.html')"
                 class="app__back"
             >
                 <PxButton
@@ -817,7 +869,13 @@ const syncTone = computed<SyncTone>(() => {
                             aria-hidden="true"
                         />
                     </template>
-                    {{ task.card ? 'Карточка задачи' : 'Карточка спринта' }}
+                    {{
+                        task.card
+                            ? 'Карточка задачи'
+                            : sprints.sprint
+                              ? 'Карточка спринта'
+                              : 'Артефакт'
+                    }}
                 </PxButton>
             </div>
             <DocumentView
@@ -827,6 +885,7 @@ const syncTone = computed<SyncTone>(() => {
                 :members="workspace.members"
                 :resolve="workspace.resolve"
                 :reveal="workspace.reveal?.path === openFile.path ? workspace.reveal : null"
+                :mount-artifact="mountArtifact"
                 @save="workspace.save"
                 @open-link="openLink"
                 @command="runCommand"
@@ -903,6 +962,13 @@ const syncTone = computed<SyncTone>(() => {
 </template>
 
 <style scoped>
+.app__artifact {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+    max-width: var(--content-max);
+}
+
 .app__document {
     display: flex;
     flex-wrap: wrap;
