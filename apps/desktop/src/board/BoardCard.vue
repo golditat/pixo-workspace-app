@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { type BoardCard, TASK_TYPE_LABELS } from '@pixo/core';
-import { Check, Link2, Lock, Pin } from 'lucide-vue-next';
+import { Check, GitPullRequest, Link2, Lock, Pin } from 'lucide-vue-next';
 import { computed } from 'vue';
 
 import { PxAvatar } from '../ui';
 
 // Карточка задачи на доске (экран 2): номер и тип, название, одна плашка, исполнитель, ссылки, балл.
-const { card, scoreLabel } = defineProps<{
+const {
+    card,
+    scoreLabel,
+    mr = null,
+} = defineProps<{
     card: BoardCard;
     // «Балл приоритета RICE» — подсказка у числа.
     scoreLabel: string;
+    // Последний MR задачи из кодовых репозиториев (P-37): «MR !318 · открыт».
+    mr?: string | null;
 }>();
 
 const score = computed(() => (card.score === null ? null : Math.round(card.score)));
@@ -80,6 +86,18 @@ const score = computed(() => (card.score === null ? null : Math.round(card.score
                     aria-hidden="true"
                 />
                 {{ card.links }}
+            </span>
+            <span
+                v-if="mr"
+                class="board-card__links"
+                :title="mr"
+            >
+                <GitPullRequest
+                    :size="14"
+                    :stroke-width="1.8"
+                    aria-hidden="true"
+                />
+                {{ mr.split(' · ')[0]?.replace('MR ', '') }}
             </span>
             <span class="board-card__spacer" />
             <span

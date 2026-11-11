@@ -3,3 +3,4 @@ stages: [test]
 
 include:
     - local: .gitlab/policy-check.gitlab-ci.yml
+    - local: .gitlab/messenger.gitlab-ci.yml

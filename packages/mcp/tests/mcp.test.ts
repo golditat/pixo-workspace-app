@@ -639,6 +639,46 @@ describe('workspace-mcp: агент, запущенный человеком (P-
     });
 });
 
+describe('workspace-mcp: git_events (P-37)', () => {
+    it('события задачи из переданных приложением', () => {
+        const fs = new MemoryFs(demo());
+        const { tools } = createWorkspaceServer({
+            fs,
+            actor: { kind: 'agent', name: 'statuses' },
+            journal: new MemoryJournal(),
+            events: [
+                {
+                    kind: 'mr',
+                    repo: 'pixo/pixo-backend',
+                    ref: '!318',
+                    title: 'TASK-0142: выплаты',
+                    url: 'https://gitlab.example/mr/318',
+                    state: 'open',
+                    author: 'ivan-petrov',
+                    time: Date.parse('2026-11-10T10:00:00Z'),
+                    tasks: ['TASK-0142'],
+                },
+            ],
+        });
+        expect(tools.gitEvents({ id: 'TASK-0142' })).toEqual({
+            id: 'TASK-0142',
+            events: [
+                {
+                    kind: 'mr',
+                    repo: 'pixo/pixo-backend',
+                    ref: '!318',
+                    title: 'TASK-0142: выплаты',
+                    state: 'open',
+                    author: 'ivan-petrov',
+                    time: '2026-11-10T10:00:00.000Z',
+                    url: 'https://gitlab.example/mr/318',
+                },
+            ],
+        });
+        expect(tools.gitEvents({ id: 'TASK-0139' }).events).toEqual([]);
+    });
+});
+
 describe('workspace-mcp: запуск', () => {
     it('нет конфига, выключен, плохое имя', () => {
         const files = demo();

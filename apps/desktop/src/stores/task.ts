@@ -1,7 +1,10 @@
 import {
     activityTime,
+    branchCommand,
     buildActivity,
     canManageComment,
+    codeChip,
+    codePhrase,
     commentDir,
     commentStem,
     createComment,
@@ -24,7 +27,8 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 
 import { currentIdentity } from '../identity';
-import type { ActivityView } from '../tasks/types';
+import type { ActivityView, TaskCodeView } from '../tasks/types';
+import { useCodeStore } from './code';
 import { useWorkspaceStore } from './workspace';
 
 /** Сколько записей истории задачи читаем для ленты. */
@@ -159,43 +163,73 @@ export const useTaskStore = defineStore('task', () => {
     const me = currentIdentity();
     const role = computed(() => workspace.roleOf(me.login));
 
+    const codeStore = useCodeStore();
+    /** События кода задачи (P-37), новые сверху. */
+    const codeEvents = computed(() => codeStore.forTask(card.value?.id ?? null));
+    const code = computed<TaskCodeView | null>(() =>
+        card.value?.id
+            ? {
+                  chip: codeChip(codeEvents.value),
+                  branch: branchCommand(card.value.id, card.value.title),
+              }
+            : null,
+    );
+
     const activity = computed<ActivityView[]>(() => {
-        const byStem = new Map(comments.value.map((c) => [commentStem(c.path), c]));
-        return buildActivity(comments.value, changes.value).map((item): ActivityView => {
-            const when = activityTime(item.time, now.value);
-            if (item.kind === 'comment') {
-                const { comment } = item;
-                const parent = comment.replyTo ? byStem.get(comment.replyTo) : undefined;
-                return {
-                    key: comment.path,
-                    kind: 'comment',
-                    ...authorName(comment.author),
-                    when,
-                    text: comment.body,
-                    comment: {
-                        path: comment.path,
-                        stem: commentStem(comment.path),
-                        body: comment.body,
-                        replyTo: comment.replyTo
-                            ? parent
-                                ? authorName(parent.author).name
-                                : 'удалённый комментарий'
-                            : null,
-                        edited: comment.edited !== null,
-                        canManage: canManageComment(comment.author, me.login, role.value),
-                    },
-                };
-            }
-            return {
-                key: item.change.commit,
-                kind: 'change',
-                name: item.change.author,
-                agent: item.change.agent !== null,
-                when,
-                text: item.change.phrases.join('; '),
-            };
-        });
+        const fromCode = codeEvents.value.map((event) => ({
+            time: event.time,
+            view: {
+                key: `code:${event.repo}:${event.kind}:${event.ref}`,
+                kind: 'code' as const,
+                name: event.author || event.repo,
+                agent: false,
+                when: activityTime(event.time, now.value),
+                text: codePhrase(event),
+                url: event.url,
+            },
+        }));
+        const base = buildActivity(comments.value, changes.value).map((item) => ({
+            time: item.time,
+            view: toView(item),
+        }));
+        return [...base, ...fromCode].sort((a, b) => a.time - b.time).map((x) => x.view);
     });
+
+    function toView(item: ReturnType<typeof buildActivity>[number]): ActivityView {
+        const byStem = new Map(comments.value.map((c) => [commentStem(c.path), c]));
+        const when = activityTime(item.time, now.value);
+        if (item.kind === 'comment') {
+            const { comment } = item;
+            const parent = comment.replyTo ? byStem.get(comment.replyTo) : undefined;
+            return {
+                key: comment.path,
+                kind: 'comment',
+                ...authorName(comment.author),
+                when,
+                text: comment.body,
+                comment: {
+                    path: comment.path,
+                    stem: commentStem(comment.path),
+                    body: comment.body,
+                    replyTo: comment.replyTo
+                        ? parent
+                            ? authorName(parent.author).name
+                            : 'удалённый комментарий'
+                        : null,
+                    edited: comment.edited !== null,
+                    canManage: canManageComment(comment.author, me.login, role.value),
+                },
+            };
+        }
+        return {
+            key: item.change.commit,
+            kind: 'change',
+            name: item.change.author,
+            agent: item.change.agent !== null,
+            when,
+            text: item.change.phrases.join('; '),
+        };
+    }
 
     async function setStatus(next: string): Promise<void> {
         const file = path.value;
@@ -258,6 +292,7 @@ export const useTaskStore = defineStore('task', () => {
         blockers,
         epic,
         activity,
+        code,
         now,
         setStatus,
         toggle,

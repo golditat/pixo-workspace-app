@@ -52,6 +52,15 @@ pnpm workspace:new gitlab --project pixo_pro/knowledge --name "Pixo" --admin mar
 `access.yml` — через MR, его утверждает админ. Права внутри файлов проверяет policy-check
 (таблица ролей ТЗ).
 
+## 5. Кодовые репозитории и чат команды
+
+- `workspace.yml` → `integrations.code_repos: [группа/проект, …]` — ветки, коммиты и MR с номером
+  задачи (`TASK-0142`) появятся в её карточке; приложение читает их токеном участника.
+- Чат: создайте бота у @BotFather, добавьте его в чат команды, задайте переменную CI
+  `TELEGRAM_BOT_TOKEN` (masked + protected) и `integrations.messenger: { kind: telegram, chat: "<id>" }`.
+  На каждый push в main задание `messenger:main` пишет в чат назначения, упоминания и смену статуса
+  задач активного спринта.
+
 ## Без GitLab
 
 ```sh

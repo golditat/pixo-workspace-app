@@ -1,0 +1,16 @@
+# Уведомления в чат команды (M8): на push в main — назначения, упоминания и смена статуса задач
+# активного спринта одним сообщением в Telegram.
+#
+# Включение:
+#   1. Создайте бота у @BotFather и добавьте его в чат команды.
+#   2. Settings → CI/CD → Variables: TELEGRAM_BOT_TOKEN (masked + protected).
+#   3. workspace.yml: integrations.messenger: { kind: telegram, chat: "<id чата>" } — через MR.
+# Без переменной или без integrations.messenger задание ничего не шлёт.
+
+messenger:main:
+    extends: .pixo-policy
+    rules:
+        - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $TELEGRAM_BOT_TOKEN
+    allow_failure: true
+    script:
+        - node /tmp/pixo-policy.mjs messenger-push

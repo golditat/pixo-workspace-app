@@ -16,6 +16,8 @@ import {
     CornerDownRight,
     FileCode,
     FileText,
+    GitBranch,
+    GitPullRequest,
     Lock,
 } from 'lucide-vue-next';
 import { ref } from 'vue';
@@ -23,7 +25,7 @@ import { ref } from 'vue';
 import { PxAvatar, PxBadge, PxButton, PxCard, PxPopover, PxSpinner } from '../ui';
 import CommentEditor from './CommentEditor.vue';
 import RichText from './RichText.vue';
-import type { ActivityView } from './types';
+import type { ActivityView, TaskCodeView } from './types';
 
 const {
     card,
@@ -43,6 +45,7 @@ const {
     back = null,
     agents = [],
     agentRunning = null,
+    code = null,
 } = defineProps<{
     card: TaskCard;
     label: string;
@@ -63,6 +66,8 @@ const {
     // Агенты пространства для запуска на задаче (P-33) и тот, что сейчас работает.
     agents?: readonly { name: string; label: string }[];
     agentRunning?: string | null;
+    // Код задачи (P-37): последний MR и команда для ветки.
+    code?: TaskCodeView | null;
 }>();
 
 const emit = defineEmits<{
@@ -76,6 +81,7 @@ const emit = defineEmits<{
     source: [];
     back: [];
     agent: [name: string];
+    branch: [command: string];
 }>();
 
 const draft = ref('');
@@ -268,6 +274,34 @@ function sprintText(days: number): string {
                         />
                         {{ sprintText(sprintDaysLeft) }}
                     </span>
+                    <a
+                        v-if="code?.chip"
+                        class="task-view__fact task-view__fact--link"
+                        :href="code.chip.url ?? undefined"
+                        target="_blank"
+                        rel="noreferrer"
+                    >
+                        <GitPullRequest
+                            :size="16"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                        {{ code.chip.text }}
+                    </a>
+                    <button
+                        v-if="code"
+                        type="button"
+                        class="task-view__fact task-view__fact--button"
+                        :title="code.branch"
+                        @click="emit('branch', code.branch)"
+                    >
+                        <GitBranch
+                            :size="16"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                        Создать ветку
+                    </button>
                 </div>
             </PxCard>
 
@@ -450,6 +484,15 @@ function sprintText(days: number): string {
                                     @cancel="replying = null"
                                 />
                             </template>
+                            <a
+                                v-else-if="item.kind === 'code' && item.url"
+                                class="task-view__change task-view__change--code"
+                                :href="item.url"
+                                target="_blank"
+                                rel="noreferrer"
+                            >
+                                {{ item.text }}
+                            </a>
                             <span
                                 v-else
                                 class="task-view__change"
@@ -779,6 +822,30 @@ function sprintText(days: number): string {
     color: var(--text-2);
     background: var(--surface-subtle);
     border-radius: var(--radius-pill);
+}
+
+.task-view__fact--link,
+.task-view__fact--button {
+    color: var(--primary-hover);
+    text-decoration: none;
+    cursor: pointer;
+    border: 0;
+}
+
+.task-view__fact--link:hover,
+.task-view__fact--button:hover,
+.task-view__fact--link:focus-visible,
+.task-view__fact--button:focus-visible {
+    background: var(--primary-soft);
+}
+
+.task-view__change--code {
+    color: var(--primary-hover);
+    text-decoration: none;
+}
+
+.task-view__change--code:hover {
+    text-decoration: underline;
 }
 
 .task-view__h2 {
