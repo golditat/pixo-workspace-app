@@ -73,6 +73,10 @@
     --proposals-side: 320px;
     --proposals-side-max: 360px;
 
+    /* Артефакт в песочнице (экран 4): высота до сообщения артефакта и на весь экран */
+    --artifact-height: 360px;
+    --artifact-full-height: 70vh;
+
     /* Экран 8 «Настройка агента»: правая колонка шире — YAML и пробный запуск */
     --agent-side-max: 440px;
     --agent-path-input: 200px;

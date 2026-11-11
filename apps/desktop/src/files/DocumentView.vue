@@ -9,6 +9,7 @@ import {
 } from '@pixo/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
+import type { ArtifactMount } from '../editor/live-preview';
 import MarkdownEditor from '../editor/MarkdownEditor.vue';
 import type { EditorMode } from '../editor/types';
 import { PxCard, PxSegmented } from '../ui';
@@ -20,6 +21,7 @@ const {
     members = [],
     resolve = () => true,
     reveal = null,
+    mountArtifact = null,
 } = defineProps<{
     path: string;
     // Текст файла с диска.
@@ -28,6 +30,7 @@ const {
     members?: readonly MemberOption[];
     resolve?: (target: string) => boolean;
     reveal?: { line: number; nonce: number } | null;
+    mountArtifact?: ArtifactMount | null;
 }>();
 
 const emit = defineEmits<{
@@ -132,6 +135,7 @@ defineExpose({ flush });
             :members="members"
             :resolve="resolve"
             :reveal="reveal"
+            :mount-artifact="mountArtifact"
             @change="onChange"
             @open-link="(target) => emit('openLink', target)"
             @command="(command, selection, replace) => emit('command', command, selection, replace)"
