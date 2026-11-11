@@ -5,9 +5,15 @@ import { loadWorkspaceConfig } from '../sync/workspace-config';
 
 /** Задание агенту: промпт, JSON Schema ответа, пути, которые читать нельзя. */
 export interface AgentJob {
+    /** Назначение для журнала: `ask`, `estimate`. */
+    purpose: string;
     prompt: string;
     schema: Record<string, unknown>;
     deny: string[];
+    /** Пути источников — в журнал (без текста). */
+    sources?: string[];
+    /** `false` — без инструментов: ответ только по промпту. */
+    tools?: boolean;
     /** Секунды; Rust ограничивает 10…600. */
     timeout?: number;
 }
@@ -39,9 +45,12 @@ export class TauriAgent implements AgentRunner {
             output = await invoke('agent_run', {
                 path,
                 kind,
+                purpose: job.purpose,
                 prompt: job.prompt,
                 schema: JSON.stringify(job.schema),
                 deny: job.deny,
+                sources: job.sources ?? [],
+                tools: job.tools ?? true,
                 timeoutSecs: job.timeout ?? 300,
             });
         } catch (error) {
@@ -59,8 +68,9 @@ interface SchemaNode {
 }
 
 /**
- * Демо без агента (веб-сборка, e2e): на каждую задачу из промпта («### TASK-… / Оценить: …»)
- * отвечает средним допустимым значением критерия, иначе 1. `?agent=none` — агентов нет.
+ * Демо без агента (веб-сборка, e2e). Оценки: на каждую задачу из промпта («### TASK-… / Оценить: …»)
+ * — среднее допустимое значение критерия, иначе 1. «Спросить»: первые предложения двух первых
+ * фрагментов («[N] … \n текст») со ссылками на них. `?agent=none` — агентов нет.
  */
 export class DemoAgent implements AgentRunner {
     /** Последнее задание — для проверок в e2e. */
@@ -73,6 +83,7 @@ export class DemoAgent implements AgentRunner {
 
     run(_kind: AgentKind, job: AgentJob): Promise<unknown> {
         this.lastJob = job;
+        if (job.purpose === 'ask') return Promise.resolve(demoAnswer(job.prompt));
         const values = (
             ((job.schema.properties as Record<string, unknown> | undefined)?.estimates as {
                 items?: { properties?: { values?: SchemaNode } };
@@ -93,6 +104,27 @@ export class DemoAgent implements AgentRunner {
         }));
         return Promise.resolve({ estimates });
     }
+}
+
+function firstSentence(text: string): string {
+    const clean = text
+        .replace(/^#+\s.*$/gm, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const match = /^.*?[.!?](?=\s|$)/.exec(clean);
+    return (match ? match[0] : clean).slice(0, 240);
+}
+
+function demoAnswer(prompt: string): unknown {
+    const fragments = [
+        ...prompt.matchAll(/^\[(\d+)\] .*\n([\s\S]*?)(?=\n\n\[\d+\] |\n\nВопрос:)/gm),
+    ];
+    return {
+        parts: fragments.slice(0, 2).flatMap(([, number, text], index) => [
+            { text: index === 0 ? 'По базе знаний: ' : ' ', sources: [] },
+            { text: firstSentence(text ?? ''), sources: [Number(number)] },
+        ]),
+    };
 }
 
 export function createAgent(): AgentRunner {

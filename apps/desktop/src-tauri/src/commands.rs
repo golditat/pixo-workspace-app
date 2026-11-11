@@ -427,78 +427,49 @@ pub async fn repo_read_at_commit(path: PathBuf, commit: String, file: String) ->
     blocking(move || Repo::open(&path)?.read_at_commit(&commit, &file)).await
 }
 
-/// Есть ли ключ Claude API в keychain (вкладка «Спросить»).
-#[tauri::command]
-pub fn ai_key_status(state: State<'_, AppState>) -> Result<bool> {
-    Ok(state.store.get(crate::ai::ACCOUNT)?.is_some())
-}
-
-/// Сохранить ключ Claude API, проверив его списком моделей (запрос бесплатный).
-#[tauri::command]
-pub async fn ai_key_set(key: crate::secret::Secret, state: State<'_, AppState>) -> Result<()> {
-    let store = state.store.clone();
-    blocking(move || {
-        crate::ai::check_key(crate::ai::API, &key)?;
-        store.set(crate::ai::ACCOUNT, &key)
-    })
-    .await
-}
-
-#[tauri::command]
-pub fn ai_key_delete(state: State<'_, AppState>) -> Result<()> {
-    state.store.delete(crate::ai::ACCOUNT)
-}
-
-/// Запрос SDK к Claude API: ключ подставляется здесь, разрешён только `POST /v1/messages`.
-/// В журнал (`ai-requests.log` в папке журналов приложения) — пути фрагментов и объём, без текста.
-#[tauri::command]
-pub async fn ai_fetch(
-    method: String,
-    path: String,
-    headers: Vec<(String, String)>,
-    body: String,
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<crate::ai::Reply> {
-    use tauri::Manager;
-    if !crate::ai::allowed(&method, &path) {
-        return Err(Error::Other(format!(
-            "Запрос к Claude API {method} {path} не разрешён"
-        )));
-    }
-    let key = state
-        .store
-        .get(crate::ai::ACCOUNT)?
-        .ok_or_else(|| Error::NotSignedIn("Claude API".into()))?;
-    let log_dir = app.path().app_log_dir().ok();
-    blocking(move || {
-        let reply = crate::ai::send(crate::ai::API, &key, &path, &headers, &body);
-        if let Some(dir) = log_dir {
-            let entry = crate::ai::log_entry(&body, reply.as_ref().ok(), crate::ai::now());
-            crate::ai::append_log(&dir, &entry);
-        }
-        reply
-    })
-    .await
-}
-
 /// Установленные локальные агенты (P-29).
 #[tauri::command]
 pub async fn agent_detect() -> Result<Vec<crate::agent::Found>> {
     blocking(|| Ok(crate::agent::detect())).await
 }
 
-/// Запуск локального агента в рабочей копии только на чтение; не дольше 10 минут.
+/// Запуск локального агента в рабочей копии только на чтение; не дольше 10 минут. `tools: false` —
+/// без инструментов (ответ только по промпту). В журнал `ai-requests.log` — без текста: агент,
+/// назначение, пути источников, объём, итог и время.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn agent_run(
     path: PathBuf,
     kind: String,
+    purpose: String,
     prompt: String,
     schema: String,
     deny: Vec<String>,
+    sources: Vec<String>,
+    tools: bool,
     timeout_secs: u64,
+    app: tauri::AppHandle,
 ) -> Result<crate::agent::Output> {
+    use tauri::Manager;
     let kind = crate::agent::Kind::parse(&kind)?;
     let timeout = std::time::Duration::from_secs(timeout_secs.clamp(10, 600));
-    blocking(move || crate::agent::run(kind, &path, &prompt, &schema, &deny, timeout)).await
+    let log_dir = app.path().app_log_dir().ok();
+    blocking(move || {
+        let started = std::time::Instant::now();
+        let result = crate::agent::run(kind, &path, &prompt, &schema, &deny, tools, timeout);
+        if let Some(dir) = log_dir {
+            let entry = crate::agent::log_entry(
+                kind,
+                &purpose,
+                &sources,
+                prompt.chars().count(),
+                &result,
+                started.elapsed(),
+                crate::agent::now(),
+            );
+            crate::agent::append_log(&dir, &entry);
+        }
+        result
+    })
+    .await
 }

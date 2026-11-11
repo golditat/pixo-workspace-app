@@ -76,10 +76,9 @@ const ask = useAskStore();
 const searchTab = ref<'find' | 'ask'>('find');
 // Ключ проверяется при первом открытии вкладки «Спросить».
 watch(searchTab, (tab) => {
-    if (tab === 'ask' && ask.key === 'unknown') void ask.checkKey();
+    if (tab === 'ask') void ask.ensureAgent();
 });
 async function askQuestion(text: string): Promise<void> {
-    if (ask.key === 'unknown') await ask.checkKey();
     await ask.ask(text);
 }
 const access = useAccessStore();
@@ -432,13 +431,12 @@ const syncTone = computed<SyncTone>(() => {
                     >
                         <template #ask="{ close }">
                             <AskPanel
-                                :key-state="ask.key"
+                                :availability="ask.availability"
+                                :agent-label="ask.agentLabel"
                                 :state="ask.state"
                                 :answer="ask.answer"
                                 :error="ask.error"
-                                :save-key="ask.saveKey"
                                 @ask="askQuestion(search.query)"
-                                @delete-key="ask.deleteKey"
                                 @open="
                                     (path, line) => {
                                         close();
