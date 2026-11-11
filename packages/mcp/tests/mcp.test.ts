@@ -12,6 +12,7 @@ import {
     MemoryFs,
     MemoryJournal,
     normalizePath,
+    OverlayFs,
     ToolError,
 } from '../src';
 
@@ -432,6 +433,95 @@ describe('workspace-mcp: человек через локального аген
                 why: 'x',
             }),
         ).toContain('dmitry-ops нет в access.yml');
+    });
+});
+
+describe('workspace-mcp: агент, запущенный человеком (P-33)', () => {
+    async function launched(login: string) {
+        const work = new MemoryFs(demo());
+        const draft = new MemoryFs();
+        const journal = new MemoryJournal();
+        const { server } = createWorkspaceServer({
+            fs: new OverlayFs(work, draft),
+            actor: { kind: 'agent', name: 'triage', login },
+            journal,
+            now: () => NOW,
+        });
+        const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: 'тест', version: '1.0.0' });
+        await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+        const call = async (name: string, args: Record<string, unknown>) =>
+            (await client.callTool({ name, arguments: args })) as Result;
+        return { work, draft, journal, call };
+    }
+
+    it('записи — в черновик, чтение видит черновик, рабочая копия не меняется', async () => {
+        const { work, draft, call } = await launched('ivan-petrov');
+        const before = work.read('tasks/TASK-0147.md');
+        const done = await call('update_task', {
+            id: 'TASK-0147',
+            fields: { tags: ['безопасная-сделка', 'акт'] },
+            why: 'про акт',
+        });
+        expect(done.isError).toBeFalsy();
+        expect(work.read('tasks/TASK-0147.md')).toBe(before);
+        expect(draft.list()).toEqual(['tasks/TASK-0147.md']);
+        const read = await call('read_task', { id: 'TASK-0147' });
+        expect(read.structuredContent?.frontmatter).toMatchObject({
+            tags: ['безопасная-сделка', 'акт'],
+        });
+        const comment = await call('comment', {
+            target: 'TASK-0147',
+            text: 'Похоже на TASK-0142.',
+            why: 'дубль?',
+        });
+        expect(comment.isError).toBeFalsy();
+        expect(draft.list()).toHaveLength(2);
+    });
+
+    it('действует более строгое: агенту можно, роли — на утверждение или нельзя', async () => {
+        // Тип задачи агент триажа меняет сам; разработчик — тоже (поле из списка роли).
+        const dev = await launched('maria-smirnova');
+        const type = await dev.call('update_task', {
+            id: 'TASK-0147',
+            fields: { type: 'bug' },
+            why: 'это баг',
+        });
+        expect(type.structuredContent?.decisions).toEqual([
+            {
+                action: 'task.update.type',
+                decision: 'auto',
+                reason: 'политика агента: task.update.type — auto',
+            },
+        ]);
+        // Эпик агенту — review; у разработчика поля epic нет в списке — тоже review, причина его.
+        const epic = await dev.call('update_task', {
+            id: 'TASK-0147',
+            fields: { epic: 'EPIC-008' },
+            why: 'другой эпик',
+        });
+        expect(epic.structuredContent?.decisions).toEqual([
+            {
+                action: 'task.update.epic',
+                decision: 'review',
+                reason: 'политика агента: task.update.epic — review',
+            },
+        ]);
+        // Человека нет в access.yml — агент от его имени ничего не пишет, даже комментарий.
+        const stranger = await launched('dmitry-ops');
+        const denied = await stranger.call('update_task', {
+            id: 'TASK-0147',
+            fields: { tags: ['x'] },
+            why: 'x',
+        });
+        expect(denied.content[0]?.text).toContain('dmitry-ops: dmitry-ops нет в access.yml');
+        const comment = await stranger.call('comment', {
+            target: 'TASK-0147',
+            text: 'x',
+            why: 'x',
+        });
+        expect(comment.content[0]?.text).toContain('dmitry-ops нет в access.yml');
+        expect(stranger.draft.list()).toEqual([]);
     });
 });
 

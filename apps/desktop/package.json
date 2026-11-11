@@ -26,6 +26,7 @@
         "@lezer/highlight": "^1.2.5",
         "@lezer/markdown": "^1.8.1",
         "@pixo/core": "workspace:*",
+        "@pixo/mcp": "workspace:*",
         "@pixo/policy": "workspace:*",
         "@pixo/search": "workspace:*",
         "@tauri-apps/api": "^2.12.4",

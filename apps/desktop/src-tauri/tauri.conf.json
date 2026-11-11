@@ -4,9 +4,9 @@
     "version": "0.1.0",
     "identifier": "pro.pixo.workspace",
     "build": {
-        "beforeDevCommand": "pnpm dev",
+        "beforeDevCommand": "pnpm --filter @pixo/mcp bundle && pnpm dev",
         "devUrl": "http://localhost:1420",
-        "beforeBuildCommand": "pnpm build",
+        "beforeBuildCommand": "pnpm --filter @pixo/mcp bundle && pnpm build",
         "frontendDist": "../dist"
     },
     "app": {
@@ -26,6 +26,9 @@
     "bundle": {
         "active": true,
         "targets": "all",
+        "resources": {
+            "../../../packages/mcp/dist/workspace-mcp.mjs": "workspace-mcp.mjs"
+        },
         "icon": [
             "icons/32x32.png",
             "icons/128x128.png",

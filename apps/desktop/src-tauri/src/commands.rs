@@ -473,3 +473,69 @@ pub async fn agent_run(
     })
     .await
 }
+
+/// Запуск агента пространства из приложения (P-33): локальный агент + workspace-mcp, записи — в
+/// черновик. Журнал `ai-requests.log` — назначение `agent:<имя>` и пути изменённых файлов.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn agent_launch(
+    path: PathBuf,
+    kind: String,
+    agent: String,
+    login: String,
+    tools: Vec<String>,
+    prompt: String,
+    schema: String,
+    timeout_secs: u64,
+    app: tauri::AppHandle,
+) -> Result<crate::launch::Launched> {
+    use tauri::Manager;
+    let kind = crate::agent::Kind::parse(&kind)?;
+    let timeout = std::time::Duration::from_secs(timeout_secs.clamp(10, 900));
+    let log_dir = app.path().app_log_dir().ok();
+    let server = app
+        .path()
+        .resolve("workspace-mcp.mjs", tauri::path::BaseDirectory::Resource)
+        .map_err(|e| Error::Other(format!("Нет workspace-mcp в приложении: {e}")))?;
+    blocking(move || {
+        let node = crate::launch::find_node()?;
+        let started = std::time::Instant::now();
+        let job = crate::launch::Launch {
+            kind,
+            workspace: &path,
+            agent: &agent,
+            login: &login,
+            tools: &tools,
+            prompt: &prompt,
+            schema: &schema,
+            timeout,
+        };
+        let result = crate::launch::launch(&job, &node, &server);
+        if let Some(dir) = log_dir {
+            let sources: Vec<String> = match &result {
+                Ok(done) => done.files.keys().cloned().collect(),
+                Err(_) => Vec::new(),
+            };
+            let output = match &result {
+                Ok(done) => Ok(crate::agent::Output {
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    code: done.output.code,
+                }),
+                Err(error) => Err(Error::Other(error.to_string())),
+            };
+            let entry = crate::agent::log_entry(
+                kind,
+                &format!("agent:{agent}"),
+                &sources,
+                prompt.chars().count(),
+                &output,
+                started.elapsed(),
+                crate::agent::now(),
+            );
+            crate::agent::append_log(&dir, &entry);
+        }
+        result
+    })
+    .await
+}

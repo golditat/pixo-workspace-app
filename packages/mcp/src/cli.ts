@@ -1,23 +1,29 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import type { Actor } from './context';
+import type { WorkspaceFs } from './fs';
 import { FileJournal, NodeFs } from './node';
+import { OverlayFs } from './overlay';
 import { createWorkspaceServer } from './server';
 
 /**
  * workspace-mcp по stdio:
  *   pixo-workspace-mcp --root <папка пространства> --agent <имя> [--journal <файл>]
  *   pixo-workspace-mcp --root <папка> --as <логин>        — локальный агент с правами человека
+ *   pixo-workspace-mcp --root <папка> --agent <имя> --as <логин> --draft <папка>
+ *       — агент, запущенный человеком из приложения: права — более строгое из двух, записи —
+ *         в черновик (рабочая копия не меняется).
  * Журнал по умолчанию — `<папка>/../.pixo-run/journal.jsonl` (вне рабочей копии).
  */
 export function parseArgs(argv: readonly string[]): {
     root: string;
     actor: Actor;
     journal: string;
+    draft: string | null;
 } {
     const value = (flag: string) => {
         const i = argv.indexOf(flag);
@@ -26,17 +32,28 @@ export function parseArgs(argv: readonly string[]): {
     const root = value('--root') ?? process.cwd();
     const agent = value('--agent');
     const login = value('--as');
-    if (!agent === !login) throw new Error('Укажите ровно одно: --agent <имя> или --as <логин>');
+    if (!agent && !login) throw new Error('Укажите --agent <имя> и/или --as <логин>');
     const actor: Actor = agent
-        ? { kind: 'agent', name: agent }
+        ? { kind: 'agent', name: agent, ...(login ? { login } : {}) }
         : { kind: 'person', login: login as string };
-    return { root, actor, journal: value('--journal') ?? `${root}/../.pixo-run/journal.jsonl` };
+    return {
+        root,
+        actor,
+        journal: value('--journal') ?? `${root}/../.pixo-run/journal.jsonl`,
+        draft: value('--draft') ?? null,
+    };
 }
 
 async function main(): Promise<void> {
     const args = parseArgs(process.argv.slice(2));
+    const work = new NodeFs(args.root);
+    let fs: WorkspaceFs = work;
+    if (args.draft) {
+        mkdirSync(args.draft, { recursive: true });
+        fs = new OverlayFs(work, new NodeFs(args.draft));
+    }
     const { server } = createWorkspaceServer({
-        fs: new NodeFs(args.root),
+        fs,
         actor: args.actor,
         journal: new FileJournal(args.journal),
     });

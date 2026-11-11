@@ -103,9 +103,26 @@ export function describeChange(change: FileChange): string {
     }
 }
 
-/** Полное сообщение коммита: первая строка и трейлер версии клиента. */
-export function commitMessage(summary: string, clientVersion: string): string {
-    return `${summary}\n\n${CLIENT_TRAILER}: desktop/${clientVersion}`;
+/** Необязательные части сообщения: текст после темы и трейлеры (`Agent: triage`). */
+export interface MessageExtra {
+    body?: string;
+    trailers?: readonly (readonly [string, string])[];
+}
+
+/** Полное сообщение коммита: первая строка, текст, трейлеры и трейлер версии клиента. */
+export function commitMessage(
+    summary: string,
+    clientVersion: string,
+    extra: MessageExtra = {},
+): string {
+    const body = extra.body?.trim();
+    const trailers = [
+        ...(extra.trailers ?? []).map(
+            ([key, value]) => `${key}: ${value.replace(/\s+/g, ' ').trim()}`,
+        ),
+        `${CLIENT_TRAILER}: desktop/${clientVersion}`,
+    ];
+    return [summary, ...(body ? [body] : []), trailers.join('\n')].join('\n\n');
 }
 
 function shortPath(path: string): string {

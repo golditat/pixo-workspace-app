@@ -1,6 +1,6 @@
 import { type FileChoices, mergeFile, type MergeOutcome } from '../merge/file';
 import { draftUlid, planDraftNumbering, taskPrefixOf } from '../tasks/numbering';
-import { commitMessage, describeChange } from './message';
+import { commitMessage, describeChange, type MessageExtra } from './message';
 
 export type ChangeState = 'added' | 'modified' | 'deleted';
 
@@ -116,6 +116,8 @@ export type SyncResult =
 export interface CommitGroup {
     paths: string[];
     summary: string;
+    /** Текст и трейлеры сообщения (запуск агента: объяснения и `Agent: <имя>`). */
+    extra?: MessageExtra;
 }
 
 export async function commitPending(
@@ -133,7 +135,7 @@ export async function commitPending(
         if (inGroup.length === 0) continue;
         await git.commit(
             inGroup.map((change) => change.path),
-            commitMessage(group.summary, clientVersion),
+            commitMessage(group.summary, clientVersion, group.extra),
         );
         commits += 1;
         changes = changes.filter((change) => !wanted.has(change.path));

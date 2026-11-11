@@ -13,6 +13,7 @@ import {
 import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
+import AgentProposals from './agent/AgentProposals.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
@@ -42,6 +43,7 @@ import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
+import { useLaunchStore } from './stores/launch';
 import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
 import { useSearchStore } from './stores/search';
@@ -60,6 +62,29 @@ const section = ref<SectionId>('docs');
 const sync = useSyncStore();
 const workspace = useWorkspaceStore();
 const task = useTaskStore();
+const launch = useLaunchStore();
+
+/** Запуск агента на открытой задаче (P-33): черновик — в окно предложений. */
+async function launchOnTask(name: string): Promise<void> {
+    const agent = launch.forTask.find((a) => a.name === name);
+    const path = task.path;
+    if (!agent || !path || !task.card) return;
+    const id = task.card.id ?? path.slice('tasks/'.length, -'.md'.length);
+    const error = await launch.start(agent, {
+        kind: 'task',
+        id,
+        title: task.card.title,
+        path,
+    });
+    if (error) sync.notify(error);
+}
+
+async function applyProposal(): Promise<void> {
+    const name = launch.proposal?.agent.label ?? 'Агент';
+    const count = await launch.apply();
+    if (count > 0)
+        sync.notify(`${name}: изменения применены (${count} ${count === 1 ? 'файл' : 'файла'})`);
+}
 const notifications = useNotificationsStore();
 const board = useBoardStore();
 const backlog = useBacklogStore();
@@ -643,6 +668,8 @@ const syncTone = computed<SyncTone>(() => {
             :members="task.members"
             :links="task.links"
             :back="section === 'board' ? 'Доска' : section === 'backlog' ? 'Бэклог' : null"
+            :agents="launch.forTask"
+            :agent-running="launch.running?.label ?? null"
             @status="task.setStatus"
             @toggle="task.toggle"
             @comment="task.comment"
@@ -652,6 +679,7 @@ const syncTone = computed<SyncTone>(() => {
             @open-link="openLink"
             @source="taskSource = true"
             @back="boardTask = false"
+            @agent="launchOnTask"
         />
         <div
             v-else-if="openFile && workspace.openText !== null"
@@ -713,6 +741,12 @@ const syncTone = computed<SyncTone>(() => {
         <ConnectView
             v-else
             @connected="reload"
+        />
+        <AgentProposals
+            :proposal="launch.proposal"
+            :applying="launch.applying"
+            @apply="applyProposal"
+            @discard="launch.discard()"
         />
         <CompareDialog
             :comparison="comparison"

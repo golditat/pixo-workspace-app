@@ -14,6 +14,7 @@ import {
     linkOptions,
     type MemberOption,
     memberOptions,
+    type MessageExtra,
     moveTarget,
     parseMarkdown,
     parseYaml,
@@ -28,6 +29,8 @@ import {
     taskLabel,
     type TreeEntry,
     type TreeNode,
+    type WorkspaceAgent,
+    workspaceAgents,
     workspaceAi,
     workspaceStatuses,
 } from '@pixo/core';
@@ -109,7 +112,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         statuses.value = workspaceStatuses(yml);
         ai.value = workspaceAi(yml);
         aiIgnore.value = next ? await next.read('.aiignore') : null;
-        agentNames.value = await loadAgentNames(next);
+        const configs = await loadAgentFiles(next);
+        agents.value = workspaceAgents(configs, yml);
+        agentNames.value = agentLabels(configs);
         if (selected.value) await loadHistory(selected.value);
         if (selected.value && !paths.value.has(selected.value)) selected.value = null;
     }
@@ -142,13 +147,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     /** История открытого файла, новые сверху. */
     const history = ref<HistoryEntry[]>([]);
 
-    async function loadAgentNames(source: WorkspacePort | null): Promise<Record<string, string>> {
-        if (!source) return {};
+    /** Включённые агенты пространства (`agents/*.yml`) — для запуска из приложения (P-33). */
+    const agents = shallowRef<WorkspaceAgent[]>([]);
+
+    async function loadAgentFiles(source: WorkspacePort | null): Promise<Map<string, string>> {
+        if (!source) return new Map();
         const files = entries.value
             .filter((e) => /^agents\/[^/]+\.yml$/.test(e.path))
             .map((e) => e.path);
+        return source.readMany(files);
+    }
+
+    /** Агент → имя из конфига, включая выключенных: их правки остаются в истории. */
+    function agentLabels(files: ReadonlyMap<string, string>): Record<string, string> {
         const names: Record<string, string> = {};
-        for (const [path, text] of await source.readMany(files)) {
+        for (const [path, text] of files) {
             const parsed = parseYaml(text);
             const name = parsed.success ? parsed.file.data.name : undefined;
             if (typeof name === 'string')
@@ -237,7 +250,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     /** Несколько файлов одной операцией — один коммит (массовые действия в списке задач). */
-    async function saveGroup(changes: ReadonlyMap<string, string>, summary: string): Promise<void> {
+    async function saveGroup(
+        changes: ReadonlyMap<string, string>,
+        summary: string,
+        extra?: MessageExtra,
+    ): Promise<void> {
         if (!port.value || changes.size === 0) return;
         const next = new Map(texts.value);
         for (const [path, text] of changes) {
@@ -247,7 +264,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         texts.value = next;
         if (selected.value && changes.has(selected.value))
             openText.value = changes.get(selected.value) ?? null;
-        onGroup.value({ paths: [...changes.keys()], summary });
+        onGroup.value({ paths: [...changes.keys()], summary, ...(extra ? { extra } : {}) });
         await changed();
     }
 
@@ -435,6 +452,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         reveal,
         ai,
         aiIgnore,
+        agents,
         texts,
         graph,
         lastRewrite,
