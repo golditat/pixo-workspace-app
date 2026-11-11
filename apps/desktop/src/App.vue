@@ -11,6 +11,7 @@ import {
 import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
+import AskPanel from './ask/AskPanel.vue';
 import BoardView from './board/BoardView.vue';
 import ConnectView from './connect/ConnectView.vue';
 import CompareDialog from './files/CompareDialog.vue';
@@ -31,6 +32,7 @@ import SearchBox from './search/SearchBox.vue';
 import AccessView from './settings/AccessView.vue';
 import SettingsNav from './settings/SettingsNav.vue';
 import { useAccessStore } from './stores/access';
+import { useAskStore } from './stores/ask';
 import { useBoardStore } from './stores/board';
 import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
@@ -55,6 +57,16 @@ const board = useBoardStore();
 const list = useListStore();
 const importer = useImportStore();
 const search = useSearchStore();
+const ask = useAskStore();
+const searchTab = ref<'find' | 'ask'>('find');
+// Ключ проверяется при первом открытии вкладки «Спросить».
+watch(searchTab, (tab) => {
+    if (tab === 'ask' && ask.key === 'unknown') void ask.checkKey();
+});
+async function askQuestion(text: string): Promise<void> {
+    if (ask.key === 'unknown') await ask.checkKey();
+    await ask.ask(text);
+}
 const access = useAccessStore();
 const updates = useUpdatesStore();
 
@@ -94,9 +106,9 @@ function editRoles(): void {
 }
 
 /** Результат поиска: задача — карточка, документ — в разделе документов. */
-function openSearchHit(path: string): void {
+function openSearchHit(path: string, line: number | null = null): void {
     section.value = 'docs';
-    workspace.select(path);
+    workspace.select(path, line);
 }
 const importOpen = ref(false);
 async function startImport(): Promise<void> {
@@ -342,10 +354,30 @@ const syncTone = computed<SyncTone>(() => {
                 <template #search>
                     <SearchBox
                         v-model="search.query"
+                        v-model:tab="searchTab"
                         :result="search.result"
                         :semantic="search.semantic"
                         @open="openSearchHit"
-                    />
+                        @ask="askQuestion"
+                    >
+                        <template #ask="{ close }">
+                            <AskPanel
+                                :key-state="ask.key"
+                                :state="ask.state"
+                                :answer="ask.answer"
+                                :error="ask.error"
+                                :save-key="ask.saveKey"
+                                @ask="askQuestion(search.query)"
+                                @delete-key="ask.deleteKey"
+                                @open="
+                                    (path, line) => {
+                                        close();
+                                        openSearchHit(path, line);
+                                    }
+                                "
+                            />
+                        </template>
+                    </SearchBox>
                 </template>
                 <template #actions>
                     <NotificationsMenu
@@ -515,6 +547,7 @@ const syncTone = computed<SyncTone>(() => {
                 :links="workspace.links"
                 :members="workspace.members"
                 :resolve="workspace.resolve"
+                :reveal="workspace.reveal?.path === openFile.path ? workspace.reveal : null"
                 @save="workspace.save"
                 @open-link="openLink"
                 @command="runCommand"

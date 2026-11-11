@@ -15,9 +15,12 @@ const BATCH = 8;
 /**
  * Логика воркера поиска: индекс, `.aiignore`, фоновая загрузка модели и подсчёт векторов. Пока
  * модели нет — обычный полнотекстовый поиск; векторы считаются заново после каждой правки.
+ * Выключенный смысловой поиск (`embeddings: off`) — только полнотекст; модель, если уже загружена,
+ * остаётся в памяти до повторного включения.
  */
 export class SemanticEngine {
-    private embedder: Embedder | null = null;
+    private loaded: Embedder | null = null;
+    private wanted = false;
     private cache: VectorCache | undefined;
     private started = false;
     private running = false;
@@ -39,8 +42,15 @@ export class SemanticEngine {
         } else if (request.type === 'aiignore') {
             this.index.setAiIgnore(request.text === null ? [] : parseAiIgnore(request.text));
             this.changed();
-        } else if (request.type === 'semantic') void this.start();
+        } else if (request.type === 'semantic') void this.setSemantic(request.on);
+        else if (request.type === 'retrieve')
+            void this.retrieve(request.id, request.query, request.options);
         else void this.search(request.id, request.query, request.options);
+    }
+
+    /** Модель для запросов: только если смысловой поиск включён и модель готова. */
+    private get embedder(): Embedder | null {
+        return this.wanted ? this.loaded : null;
     }
 
     private setStatus(status: SemanticStatus): void {
@@ -63,24 +73,49 @@ export class SemanticEngine {
         this.deps.post({ type: 'result', id, result });
     }
 
-    private async start(): Promise<void> {
+    /** Фрагменты для «Спросить»: с векторами, если модель готова; сломалась — по словам. */
+    private async retrieve(
+        id: number,
+        query: string,
+        options: Parameters<SearchIndex['search']>[1],
+    ): Promise<void> {
+        let fragments;
+        try {
+            fragments = await this.index.retrieve(query, options, this.embedder);
+        } catch {
+            fragments = await this.index.retrieve(query, options, null);
+        }
+        this.deps.post({ type: 'fragments', id, fragments });
+    }
+
+    private async setSemantic(on: boolean): Promise<void> {
+        this.wanted = on;
+        if (!on) {
+            this.setStatus({ state: 'off' });
+            return;
+        }
+        if (this.loaded) {
+            await this.embed();
+            return;
+        }
         if (this.started) return;
         this.started = true;
         this.setStatus({ state: 'loading', percent: 0 });
         try {
             const { modelCache, vectorCache } = await this.deps.open();
             this.cache = vectorCache;
-            this.embedder = await this.deps.loadEmbedder(modelCache, (percent) =>
-                this.setStatus({ state: 'loading', percent }),
-            );
+            this.loaded = await this.deps.loadEmbedder(modelCache, (percent) => {
+                if (this.wanted) this.setStatus({ state: 'loading', percent });
+            });
         } catch (error) {
+            this.started = false;
             this.setStatus({
                 state: 'error',
                 message: error instanceof Error ? error.message : String(error),
             });
             return;
         }
-        await this.embed();
+        if (this.wanted) await this.embed();
     }
 
     private changed(): void {
@@ -102,10 +137,11 @@ export class SemanticEngine {
                     batch: BATCH,
                     cache: this.cache,
                     onProgress: (d, t) => this.setStatus({ state: 'indexing', done: d, total: t }),
-                    shouldStop: () => this.dirty,
+                    shouldStop: () => this.dirty || !this.wanted,
                 });
-            } while (this.dirty);
-            if (this.status.state !== 'ready') this.setStatus({ state: 'ready' });
+            } while (this.dirty && this.wanted);
+            if (!this.wanted) this.setStatus({ state: 'off' });
+            else if (this.status.state !== 'ready') this.setStatus({ state: 'ready' });
         } catch (error) {
             this.setStatus({
                 state: 'error',

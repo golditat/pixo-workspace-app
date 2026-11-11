@@ -15,6 +15,7 @@
         "release:model": "node release/model.ts"
     },
     "dependencies": {
+        "@anthropic-ai/sdk": "^1.5.0",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.1",
         "@codemirror/lang-markdown": "^6.5.2",

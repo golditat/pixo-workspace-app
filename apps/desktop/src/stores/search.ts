@@ -1,4 +1,4 @@
-import type { SearchResult } from '@pixo/search';
+import type { Fragment, SearchResult } from '@pixo/search';
 import { isTauri } from '@tauri-apps/api/core';
 import { defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
@@ -12,10 +12,11 @@ import { useWorkspaceStore } from './workspace';
 const DEBOUNCE_MS = 80;
 
 /**
- * Смысловой поиск включён в приложении; в веб-сборке (dev, e2e) — только с `?semantic=1`, чтобы
- * тесты не качали модель на 140 МБ.
+ * Смысловой поиск включён в приложении, если `ai.embeddings` в workspace.yml не `off`; в веб-сборке
+ * (dev, e2e) — только с `?semantic=1`, чтобы тесты не качали модель на 140 МБ.
  */
-export function semanticWanted(): boolean {
+export function semanticWanted(embeddings: 'local' | 'off' = 'local'): boolean {
+    if (embeddings === 'off') return false;
     return isTauri() || new URLSearchParams(globalThis.location?.search ?? '').has('semantic');
 }
 
@@ -43,7 +44,7 @@ export const useSearchStore = defineStore('search', () => {
                 });
                 client.setAiIgnore(workspace.aiIgnore);
                 client.build(texts);
-                if (semanticWanted()) client.enableSemantic();
+                client.setSemantic(semanticWanted(workspace.ai.embeddings));
             } else {
                 const changes = new Map<string, string | null>();
                 for (const [path, text] of texts)
@@ -55,6 +56,16 @@ export const useSearchStore = defineStore('search', () => {
             if (query.value.trim()) void run();
         },
         { immediate: true },
+    );
+
+    // workspace.yml и .aiignore читаются позже текстов и меняются после pull.
+    watch(
+        () => workspace.aiIgnore,
+        (text) => client?.setAiIgnore(text),
+    );
+    watch(
+        () => workspace.ai.embeddings,
+        (embeddings) => client?.setSemantic(semanticWanted(embeddings)),
     );
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -85,10 +96,16 @@ export const useSearchStore = defineStore('search', () => {
         timer = setTimeout(() => void run(), DEBOUNCE_MS);
     });
 
+    /** Фрагменты для «Спросить»: до первой загрузки пространства — пусто. */
+    function retrieve(text: string): Promise<Fragment[]> {
+        if (!client) return Promise.resolve([]);
+        return client.retrieve(text, { me: currentIdentity().login, statuses: workspace.statuses });
+    }
+
     function clear(): void {
         query.value = '';
         result.value = null;
     }
 
-    return { query, result, semantic, clear };
+    return { query, result, semantic, clear, retrieve };
 });

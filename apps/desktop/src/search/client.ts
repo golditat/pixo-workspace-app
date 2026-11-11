@@ -1,4 +1,4 @@
-import { SearchIndex, type SearchOptions, type SearchResult } from '@pixo/search';
+import { type Fragment, SearchIndex, type SearchOptions, type SearchResult } from '@pixo/search';
 
 import { type SemanticDeps, SemanticEngine } from './engine';
 import type { SearchRequest, SearchResponse, SemanticStatus } from './protocol';
@@ -10,14 +10,22 @@ export interface SearchClient {
     /** Текст `.aiignore` (нет файла — `null`): закрытые пути без векторов. */
     setAiIgnore(text: string | null): void;
     /** Скачать модель и включить смысловой поиск (в фоне). */
-    enableSemantic(): void;
+    setSemantic(on: boolean): void;
     search(query: string, options: SearchOptions): Promise<SearchResult>;
+    /** Лучшие фрагменты для вопроса к ИИ (без `.aiignore`). */
+    retrieve(query: string, options: SearchOptions): Promise<Fragment[]>;
     onStatus(listener: (status: SemanticStatus) => void): void;
+}
+
+/** Опции — простые данные: структурное клонирование без прокси Vue. */
+function plain(options: SearchOptions): SearchOptions {
+    return JSON.parse(JSON.stringify(options)) as SearchOptions;
 }
 
 abstract class BaseClient implements SearchClient {
     private next = 0;
     private pending = new Map<number, (result: SearchResult) => void>();
+    private pendingFragments = new Map<number, (fragments: Fragment[]) => void>();
     private listener: ((status: SemanticStatus) => void) | null = null;
 
     protected abstract post(request: SearchRequest): void;
@@ -25,6 +33,11 @@ abstract class BaseClient implements SearchClient {
     protected receive(response: SearchResponse): void {
         if (response.type === 'status') {
             this.listener?.(response.status);
+            return;
+        }
+        if (response.type === 'fragments') {
+            this.pendingFragments.get(response.id)?.(response.fragments);
+            this.pendingFragments.delete(response.id);
             return;
         }
         this.pending.get(response.id)?.(response.result);
@@ -43,12 +56,21 @@ abstract class BaseClient implements SearchClient {
         this.post({ type: 'aiignore', text });
     }
 
-    enableSemantic(): void {
-        this.post({ type: 'semantic' });
+    setSemantic(on: boolean): void {
+        this.post({ type: 'semantic', on });
     }
 
     onStatus(listener: (status: SemanticStatus) => void): void {
         this.listener = listener;
+    }
+
+    retrieve(query: string, options: SearchOptions): Promise<Fragment[]> {
+        this.next += 1;
+        const id = this.next;
+        return new Promise((resolve) => {
+            this.pendingFragments.set(id, resolve);
+            this.post({ type: 'retrieve', id, query, options: plain(options) });
+        });
     }
 
     search(query: string, options: SearchOptions): Promise<SearchResult> {
@@ -56,12 +78,11 @@ abstract class BaseClient implements SearchClient {
         const id = this.next;
         return new Promise((resolve) => {
             this.pending.set(id, resolve);
-            // Опции — простые данные: структурное клонирование без прокси Vue.
             this.post({
                 type: 'search',
                 id,
                 query,
-                options: JSON.parse(JSON.stringify(options)) as SearchOptions,
+                options: plain(options),
             });
         });
     }

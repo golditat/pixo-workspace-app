@@ -3,7 +3,7 @@ import type { SearchResult } from '@pixo/search';
 import { FileText, ListChecks, Search, Sparkles } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from 'vue';
 
-import { PxInput, PxKbd } from '../ui';
+import { PxInput, PxKbd, PxSegmented } from '../ui';
 import type { SemanticStatus } from './protocol';
 import { semanticLabel } from './semantic-label';
 
@@ -12,8 +12,11 @@ const { result, semantic = { state: 'off' } } = defineProps<{
     result: SearchResult | null;
     semantic?: SemanticStatus;
 }>();
-const emit = defineEmits<{ open: [path: string, line: number | null] }>();
+const emit = defineEmits<{ open: [path: string, line: number | null]; ask: [query: string] }>();
 const query = defineModel<string>({ required: true });
+/** Вкладка панели: результаты поиска или ответ «Спросить» (слот `ask`). */
+const tab = defineModel<'find' | 'ask'>('tab', { default: 'find' });
+const slots = defineSlots<{ ask?: (props: { close: () => void }) => unknown }>();
 
 const id = useId();
 const root = useTemplateRef<HTMLElement>('root');
@@ -29,7 +32,21 @@ const options = computed(() => {
         ...result.groups.flatMap((g) => g.hits.map((hit) => ({ path: hit.path, line: hit.line }))),
     ];
 });
-const open = computed(() => focused.value && query.value.trim() !== '' && result !== null);
+const open = computed(
+    () =>
+        focused.value &&
+        query.value.trim() !== '' &&
+        (result !== null || (tab.value === 'ask' && slots.ask !== undefined)),
+);
+
+function close(): void {
+    focused.value = false;
+}
+
+function askNow(): void {
+    tab.value = 'ask';
+    emit('ask', query.value);
+}
 const status = computed(() => semanticLabel(semantic));
 const empty = computed(
     () => result !== null && result.titles.length === 0 && result.groups.length === 0,
@@ -53,6 +70,17 @@ function onKeydown(event: KeyboardEvent): void {
         else focused.value = false;
         return;
     }
+    // Клавиши — только из поля: Enter на кнопке сноски или вкладке — её собственный клик.
+    if (!(event.target instanceof HTMLInputElement)) return;
+    if (event.key === 'Enter' && query.value.trim() && slots.ask) {
+        // Ctrl Enter (⌘ Enter) — спросить откуда угодно; на вкладке «Спросить» — просто Enter.
+        if (tab.value === 'ask' || event.ctrlKey || event.metaKey) {
+            event.preventDefault();
+            askNow();
+            return;
+        }
+    }
+    if (tab.value === 'ask') return;
     if (!open.value || options.value.length === 0) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -134,96 +162,116 @@ const grouped = computed(() => {
         </PxInput>
         <div
             v-show="open"
-            :id="`${id}-list`"
             class="search-box__panel"
-            role="listbox"
-            aria-label="Результаты поиска"
         >
-            <p
-                v-if="result && result.errors.length > 0"
-                class="search-box__error"
-            >
-                {{ result.errors.map((e) => e.message).join('; ') }}
-            </p>
-            <p
-                v-if="empty"
-                class="search-box__empty"
-            >
-                Ничего не нашлось
-            </p>
+            <PxSegmented
+                v-if="slots.ask"
+                v-model="tab"
+                class="search-box__tabs"
+                label="Поиск или вопрос"
+                :options="[
+                    { value: 'find', label: 'Найти' },
+                    { value: 'ask', label: 'Спросить' },
+                ]"
+            />
+            <slot
+                v-if="tab === 'ask' && slots.ask"
+                name="ask"
+                :close="close"
+            />
             <div
-                v-if="titled.length > 0"
-                class="search-box__group"
-                role="group"
-                aria-label="По названию"
+                v-else
+                :id="`${id}-list`"
+                class="search-box__results"
+                role="listbox"
+                aria-label="Результаты поиска"
             >
-                <span class="search-box__label">По названию</span>
-                <template
-                    v-for="{ hit, index } in titled"
-                    :key="`t:${hit.path}`"
+                <p
+                    v-if="result && result.errors.length > 0"
+                    class="search-box__error"
                 >
-                    <div
-                        :id="optionId(index)"
-                        class="search-box__option"
-                        :class="{ 'search-box__option--active': index === active }"
-                        role="option"
-                        :aria-selected="index === active"
-                        @mousedown.prevent="choose(index)"
-                        @mousemove="active = index"
-                    >
-                        <ListChecks
-                            v-if="hit.kind === 'task'"
-                            :size="16"
-                            :stroke-width="1.8"
-                            aria-hidden="true"
-                        />
-                        <FileText
-                            v-else
-                            :size="16"
-                            :stroke-width="1.8"
-                            aria-hidden="true"
-                        />
-                        <span class="search-box__title">{{ hit.title }}</span>
-                    </div>
-                </template>
-            </div>
-            <div
-                v-for="group in grouped"
-                :key="group.kind"
-                class="search-box__group"
-                role="group"
-                :aria-label="group.label"
-            >
-                <span class="search-box__label">{{ group.label }}</span>
-                <template
-                    v-for="{ hit, index } in group.items"
-                    :key="`c:${hit.path}`"
+                    {{ result.errors.map((e) => e.message).join('; ') }}
+                </p>
+                <p
+                    v-if="empty"
+                    class="search-box__empty"
                 >
-                    <div
-                        :id="optionId(index)"
-                        class="search-box__option search-box__option--content"
-                        :class="{ 'search-box__option--active': index === active }"
-                        role="option"
-                        :aria-selected="index === active"
-                        @mousedown.prevent="choose(index)"
-                        @mousemove="active = index"
+                    Ничего не нашлось
+                </p>
+                <div
+                    v-if="titled.length > 0"
+                    class="search-box__group"
+                    role="group"
+                    aria-label="По названию"
+                >
+                    <span class="search-box__label">По названию</span>
+                    <template
+                        v-for="{ hit, index } in titled"
+                        :key="`t:${hit.path}`"
                     >
-                        <span class="search-box__title">
-                            {{ hit.title }}
-                            <span
-                                v-if="hit.heading"
-                                class="search-box__heading"
-                            >
-                                · {{ hit.heading }}
+                        <div
+                            :id="optionId(index)"
+                            class="search-box__option"
+                            :class="{ 'search-box__option--active': index === active }"
+                            role="option"
+                            :aria-selected="index === active"
+                            @mousedown.prevent="choose(index)"
+                            @mousemove="active = index"
+                        >
+                            <ListChecks
+                                v-if="hit.kind === 'task'"
+                                :size="16"
+                                :stroke-width="1.8"
+                                aria-hidden="true"
+                            />
+                            <FileText
+                                v-else
+                                :size="16"
+                                :stroke-width="1.8"
+                                aria-hidden="true"
+                            />
+                            <span class="search-box__title">{{ hit.title }}</span>
+                        </div>
+                    </template>
+                </div>
+                <div
+                    v-for="group in grouped"
+                    :key="group.kind"
+                    class="search-box__group"
+                    role="group"
+                    :aria-label="group.label"
+                >
+                    <span class="search-box__label">{{ group.label }}</span>
+                    <template
+                        v-for="{ hit, index } in group.items"
+                        :key="`c:${hit.path}`"
+                    >
+                        <div
+                            :id="optionId(index)"
+                            class="search-box__option search-box__option--content"
+                            :class="{ 'search-box__option--active': index === active }"
+                            role="option"
+                            :aria-selected="index === active"
+                            @mousedown.prevent="choose(index)"
+                            @mousemove="active = index"
+                        >
+                            <span class="search-box__title">
+                                {{ hit.title }}
+                                <span
+                                    v-if="hit.heading"
+                                    class="search-box__heading"
+                                >
+                                    · {{ hit.heading }}
+                                </span>
                             </span>
-                        </span>
-                        <span class="search-box__snippet">
-                            {{ hit.snippet.before
-                            }}<mark class="search-box__mark">{{ hit.snippet.match }}</mark
-                            >{{ hit.snippet.after }}
-                        </span>
-                    </div>
-                </template>
+                            <span class="search-box__snippet">
+                                {{ hit.snippet.before
+                                }}<mark class="search-box__mark">{{ hit.snippet.match }}</mark
+                                >{{ hit.snippet.after }}
+                            </span>
+                        </div>
+                    </template>
+                </div>
             </div>
             <p
                 v-if="status"
@@ -264,6 +312,16 @@ const grouped = computed(() => {
     border: var(--line) solid var(--border);
     border-radius: var(--radius-16);
     box-shadow: var(--shadow-float);
+}
+
+.search-box__results {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+.search-box__tabs {
+    align-self: flex-start;
 }
 
 .search-box__group {

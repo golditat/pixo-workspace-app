@@ -1,5 +1,6 @@
 //! Pixo Workspace: Rust-часть приложения — git, вход на хостинг, keychain.
 
+pub mod ai;
 pub mod auth;
 mod commands;
 pub mod error;
@@ -49,6 +50,10 @@ pub fn run() {
             commands::auth_token,
             commands::auth_user,
             commands::hosting_projects,
+            commands::ai_key_status,
+            commands::ai_key_set,
+            commands::ai_key_delete,
+            commands::ai_fetch,
             commands::repo_move,
             commands::repo_remove,
         ])

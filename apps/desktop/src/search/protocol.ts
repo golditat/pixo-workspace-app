@@ -1,12 +1,14 @@
-import type { SearchOptions, SearchResult } from '@pixo/search';
+import type { Fragment, SearchOptions, SearchResult } from '@pixo/search';
 
 /** Сообщения интерфейса воркеру поиска. */
 export type SearchRequest =
     | { type: 'build'; files: [string, string][] }
     | { type: 'update'; changes: [string, string | null][] }
     | { type: 'aiignore'; text: string | null }
-    | { type: 'semantic' }
-    | { type: 'search'; id: number; query: string; options: SearchOptions };
+    /** Включить (качать модель) или выключить смысловой поиск — `ai.embeddings` из workspace.yml. */
+    | { type: 'semantic'; on: boolean }
+    | { type: 'search'; id: number; query: string; options: SearchOptions }
+    | { type: 'retrieve'; id: number; query: string; options: SearchOptions };
 
 /** Смысловой поиск (M5): выключен, качаем модель, считаем векторы, готов, ошибка. */
 export type SemanticStatus =
@@ -18,4 +20,5 @@ export type SemanticStatus =
 
 export type SearchResponse =
     | { type: 'result'; id: number; result: SearchResult }
+    | { type: 'fragments'; id: number; fragments: Fragment[] }
     | { type: 'status'; status: SemanticStatus };
