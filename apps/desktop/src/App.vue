@@ -18,7 +18,9 @@ import { computed, createApp, nextTick, onMounted, ref, watch } from 'vue';
 
 import AgentConfigView from './agent/AgentConfigView.vue';
 import ProposalsView from './agent/ProposalsView.vue';
+import ArtifactCreateDialog from './artifacts/ArtifactCreateDialog.vue';
 import ArtifactFrame from './artifacts/ArtifactFrame.vue';
+import ArtifactPanel from './artifacts/ArtifactPanel.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
@@ -46,6 +48,7 @@ import SprintView from './sprints/SprintView.vue';
 import { useAccessStore } from './stores/access';
 import { useAgentStore } from './stores/agent';
 import { useAgentConfigStore } from './stores/agent-config';
+import { type CreateDraft, useArtifactAuthorStore } from './stores/artifact-author';
 import { useArtifactStore } from './stores/artifacts';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
@@ -479,9 +482,50 @@ async function runCommand(
         if (link) replace(link);
         else sync.notify('Выделите текст будущей задачи — хотя бы три символа');
     } else if (command.id === 'artifact') {
-        sync.notify('Артефакты появятся вместе с песочницей — следующими задачами плана');
+        const path = workspace.selected;
+        if (!path) return;
+        artifactCreate.value = { documentPath: path, replace, draft: null };
     }
 }
+
+// Артефакты словами (P-39): «/артефакт» — диалог создания; «Изменить словами» — панель справа.
+const author = useArtifactAuthorStore();
+const artifactCreate = ref<{
+    documentPath: string;
+    replace: (insert: string) => void;
+    draft: CreateDraft | null;
+} | null>(null);
+const artifactCreateOpen = computed({
+    get: () => artifactCreate.value !== null,
+    set: (value) => {
+        if (!value) artifactCreate.value = null;
+    },
+});
+
+async function createArtifact(request: string): Promise<void> {
+    const current = artifactCreate.value;
+    if (!current || !request.trim() || author.running) return;
+    const draft = await author.create(request, current.documentPath);
+    if (draft && artifactCreate.value === current) current.draft = draft;
+}
+
+async function insertArtifact(): Promise<void> {
+    const current = artifactCreate.value;
+    if (!current?.draft) return;
+    const embed = await author.insert(current.draft);
+    // Отдельной строкой под курсором — так встраивание рисуется песочницей.
+    current.replace(`\n${embed}\n`);
+    sync.notify(`Артефакт вставлен: ${current.draft.path}`);
+    artifactCreate.value = null;
+}
+
+// Сменили файл — панель артефакта закрывается (кроме открытого файла самого артефакта).
+watch(
+    () => workspace.selected,
+    (path) => {
+        if (author.editing && path !== author.editing) author.close();
+    },
+);
 
 watch(
     () => workspace.lastRewrite,
@@ -844,10 +888,18 @@ const syncTone = computed<SyncTone>(() => {
                     Исходник
                 </PxButton>
             </div>
-            <ArtifactFrame
-                :key="openFile.path"
-                :path="openFile.path"
-            />
+            <div class="app__artifact-row">
+                <ArtifactFrame
+                    :key="openFile.path"
+                    class="app__artifact-frame"
+                    :path="openFile.path"
+                />
+                <ArtifactPanel
+                    v-if="author.editing === openFile.path"
+                    :path="openFile.path"
+                    @notify="sync.notify"
+                />
+            </div>
         </div>
         <div
             v-else-if="openFile && workspace.openText !== null"
@@ -890,7 +942,14 @@ const syncTone = computed<SyncTone>(() => {
                 @open-link="openLink"
                 @command="runCommand"
             />
+            <ArtifactPanel
+                v-if="author.editing"
+                :key="author.editing"
+                :path="author.editing"
+                @notify="sync.notify"
+            />
             <DocPanel
+                v-else
                 :tasks="workspace.linkedTasks"
                 :backlinks="workspace.backlinkItems"
                 :history="workspace.history"
@@ -916,6 +975,16 @@ const syncTone = computed<SyncTone>(() => {
         <ConnectView
             v-else
             @connected="reload"
+        />
+        <ArtifactCreateDialog
+            v-if="artifactCreate"
+            v-model:open="artifactCreateOpen"
+            :document-path="artifactCreate.documentPath"
+            :running="author.running"
+            :error="author.error"
+            :draft="artifactCreate.draft"
+            @create="createArtifact"
+            @insert="insertArtifact"
         />
         <CompareDialog
             :comparison="comparison"
@@ -966,6 +1035,17 @@ const syncTone = computed<SyncTone>(() => {
     display: flex;
     flex-direction: column;
     gap: var(--space-12);
+}
+
+.app__artifact-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-24);
+    align-items: flex-start;
+}
+
+.app__artifact-frame {
+    flex: 1 1 var(--proposals-main);
     max-width: var(--content-max);
 }
 

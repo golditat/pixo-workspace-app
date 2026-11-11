@@ -66,12 +66,10 @@ it('команды редактора: задача из выделения, а�
     doc.vm.$emit('openLink', 'sbp-spec');
     await flushPromises();
     expect([...sync.notices].sort()).toEqual(
-        [
-            'Выделите текст будущей задачи — хотя бы три символа',
-            'Артефакты появятся вместе с песочницей — следующими задачами плана',
-            'Нет файла «нет-такого»',
-        ].sort(),
+        ['Выделите текст будущей задачи — хотя бы три символа', 'Нет файла «нет-такого»'].sort(),
     );
+    // «/артефакт» открывает диалог создания (P-39).
+    expect(document.body.textContent).toContain('Новый артефакт');
     expect(workspace.selected).toBe('docs/payouts/sbp-spec.md');
     doc.vm.$emit('save', 'docs/payouts/sbp-spec.md', 'x');
     await flushPromises();

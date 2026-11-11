@@ -122,15 +122,6 @@ test('задача из выделения: черновик и ссылка в�
     await expect(tree(page).getByText('Новая · Повторять выплату при ошибке банка')).toBeVisible();
 });
 
-test('«Создать артефакт» пока сообщает, что появится позже', async ({ page }) => {
-    await open(page, 'Словарь терминов');
-    await editor(page).click();
-    await page.keyboard.press('ControlOrMeta+End');
-    await page.keyboard.type('\n/артеф');
-    await page.getByRole('listbox').getByText('Создать артефакт').click();
-    await expect(page.getByText('Артефакты появятся вместе с песочницей')).toBeVisible();
-});
-
 test('переименование документа переписывает ссылки на него', async ({ page }) => {
     await open(page, 'Выплаты', 'СБП — спецификация');
     await tree(page).getByText('СБП — спецификация').click();

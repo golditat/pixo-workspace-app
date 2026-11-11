@@ -45,6 +45,8 @@ describe('шаблон пространства', () => {
             '.gitlab/merge_request_templates/Default.md',
             '.gitlab/messenger.gitlab-ci.yml',
             '.gitlab/policy-check.gitlab-ci.yml',
+            '.pixo/prompts/artifact-edit.md',
+            '.pixo/prompts/artifact.md',
             '.pixo/prompts/ask.md',
             '.pixo/prompts/estimate.md',
             'CLAUDE.md',
