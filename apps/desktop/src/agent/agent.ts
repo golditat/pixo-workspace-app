@@ -84,6 +84,8 @@ export class DemoAgent implements AgentRunner {
     run(_kind: AgentKind, job: AgentJob): Promise<unknown> {
         this.lastJob = job;
         if (job.purpose === 'ask') return Promise.resolve(demoAnswer(job.prompt));
+        if (job.purpose === 'artifact') return Promise.resolve(demoArtifact(job.prompt));
+        if (job.purpose === 'artifact-edit') return Promise.resolve(demoArtifactEdit(job.prompt));
         const values = (
             ((job.schema.properties as Record<string, unknown> | undefined)?.estimates as {
                 items?: { properties?: { values?: SchemaNode } };
@@ -104,6 +106,58 @@ export class DemoAgent implements AgentRunner {
         }));
         return Promise.resolve({ estimates });
     }
+}
+
+/**
+ * Демо-артефакт: график задач по статусам через мост. `?artifact=bad` — первый ответ с внешним
+ * скриптом (проверка автоматического повтора).
+ */
+function demoArtifact(prompt: string): unknown {
+    const request = /Запрос человека:\n(.+)/.exec(prompt)?.[1]?.trim() ?? 'Артефакт';
+    const title = request.length > 40 ? `${request.slice(0, 39)}…` : request;
+    const bad =
+        new URLSearchParams(globalThis.location?.search ?? '').get('artifact') === 'bad' &&
+        !prompt.includes('Прошлый ответ не прошёл проверку');
+    const meta = JSON.stringify({ title, kind: 'chart', data: ['tasks'] });
+    const html = `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>${title}</title>
+<script type="application/json" id="artifact-meta">${meta}</script>
+${bad ? '<script src="https://cdn.example/chart.js"></script>\n' : ''}<style>
+  body { margin: 0; padding: 16px; font-family: Manrope, system-ui, sans-serif; color: rgb(28 34 48); }
+  li { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .bar { height: 16px; border-radius: 8px; background: rgb(47 91 255); }
+</style>
+</head>
+<body>
+<h2>Задачи по статусам</h2>
+<ul id="chart"></ul>
+<script>
+  workspace.tasks({ fields: ['status'] }).then((rows) => {
+    const counts = {};
+    rows.forEach((r) => { counts[r.status] = (counts[r.status] || 0) + 1; });
+    document.getElementById('chart').innerHTML = Object.entries(counts)
+      .map(([s, n]) => '<li><span>' + s + '</span><span class="bar" style="width:' + n * 24 + 'px"></span><span>' + n + '</span></li>')
+      .join('');
+  });
+</script>
+</body>
+</html>
+`;
+    return { html, summary: `Демо: график «${title}» по статусам задач.` };
+}
+
+/** Демо-правка: инструкция добавляется заметкой в конец тела, остальное — как было. */
+function demoArtifactEdit(prompt: string): unknown {
+    const instruction = /Что поменять:\n(.+)/.exec(prompt)?.[1]?.trim() ?? '';
+    const html = /```html\n([\s\S]*?)\n```/.exec(prompt)?.[1] ?? '';
+    const note = `<p class="demo-note">Правка: ${instruction.replace(/</g, '&lt;')}</p>`;
+    return {
+        html: html.replace(/<\/body>/i, `${note}\n</body>`),
+        summary: `Демо: добавила заметку «${instruction}».`,
+    };
 }
 
 function firstSentence(text: string): string {

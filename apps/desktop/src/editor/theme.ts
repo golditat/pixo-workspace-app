@@ -50,6 +50,7 @@ export const editorTheme = EditorView.theme({
         cursor: 'pointer',
     },
     '.cm-artifact': {
+        contain: 'inline-size',
         padding: 'var(--space-8) 0',
         whiteSpace: 'normal',
         fontFamily: 'var(--font-sans)',
