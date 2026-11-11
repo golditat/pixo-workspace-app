@@ -1,32 +1,43 @@
 <script setup lang="ts">
-import { FORMAT_VERSION } from '@pixo/core';
+import { FileText } from 'lucide-vue-next';
+import { ref } from 'vue';
+
+import AppHeader from './layout/AppHeader.vue';
+import AppRail from './layout/AppRail.vue';
+import AppShell from './layout/AppShell.vue';
+import type { SectionId } from './layout/sections';
+import { PxEmptyState } from './ui';
+
+// Пока это пустой каркас: пространство, пользователь и документы появятся с M1 и M2.
+const section = ref<SectionId>('docs');
+const query = ref('');
 </script>
 
 <template>
-    <main class="app">
-        <h1 class="app__title">Pixo Workspace</h1>
-        <p class="app__meta">Формат данных v{{ FORMAT_VERSION }}</p>
-    </main>
+    <AppShell>
+        <template #rail>
+            <AppRail
+                v-model:active="section"
+                user-name="Гость"
+            />
+        </template>
+        <template #header>
+            <AppHeader
+                v-model:query="query"
+                :breadcrumbs="['Pixo Workspace']"
+            />
+        </template>
+        <PxEmptyState
+            title="Пространство не подключено"
+            text="Подключение репозитория появится в следующих версиях."
+        >
+            <template #icon>
+                <FileText
+                    :size="24"
+                    :stroke-width="2"
+                    aria-hidden="true"
+                />
+            </template>
+        </PxEmptyState>
+    </AppShell>
 </template>
-
-<style scoped>
-.app {
-    display: grid;
-    place-content: center;
-    gap: var(--px-space-2);
-    min-height: 100vh;
-    font-family: var(--px-font-family);
-    color: var(--px-color-text);
-    background: var(--px-color-bg);
-}
-
-.app__title {
-    margin: 0;
-    font-size: var(--px-font-size-xl);
-}
-
-.app__meta {
-    margin: 0;
-    color: var(--px-color-text-muted);
-}
-</style>

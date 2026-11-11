@@ -4,7 +4,14 @@ const TOKEN_FILES = ['**/styles/tokens/**', '**/tokens.{css,scss}'];
 /** @type {import('stylelint').Config} */
 export default {
     extends: ['stylelint-config-standard-scss', 'stylelint-config-recommended-vue/scss'],
-    ignoreFiles: ['**/node_modules/**', '**/dist/**', '**/coverage/**', '**/src-tauri/**'],
+    ignoreFiles: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/coverage/**',
+        '**/src-tauri/**',
+        // Копия tokens.json из ДС PixoPro один в один: её стиль задаёт ДС, а не мы.
+        'apps/desktop/src/styles/tokens/tokens.css',
+    ],
     rules: {
         'color-no-hex': true,
         'color-named': 'never',

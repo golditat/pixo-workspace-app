@@ -48,17 +48,26 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 
 ## Где остановились (30.10.2026)
 
-Задача **P-01** на ветке `feat/P-01-monorepo`, коммитов ещё нет. Код готов: конфиги ESLint/stylelint/Vitest,
-заготовки пакетов, `apps/desktop` (Vite + Vue + `src-tauri`, иконки), CI, README, CHANGELOG.
-Локально зелёные `pnpm lint`, `pnpm typecheck`, `pnpm test`, `vite build`.
+Код — https://github.com/golditat/pixo-workspace-app (приватный). `gh` стоит и авторизован.
 
-Не проверено: `tauri build` (нет Rust) и сам CI (нет удалённого репозитория). Критерий P-01 —
-«CI зелёный на 3 ОС» — закрывается только после push на GitHub.
+- **P-01** — PR #1 (`feat/P-01-monorepo`), CI зелёный на 3 ОС, ждёт мёрджа.
+- **P-02** — ветка `feat/P-02-design-system` от P-01 (после мёрджа P-01 — rebase на main).
 
 Решения P-01:
 
-- stylelint: разрешены классы в БЭМ (`block__element--modifier`); hex и `px` можно только в файлах токенов
-  (`**/styles/tokens/**`, `**/tokens.{css,scss}`).
+- stylelint: классы в БЭМ; hex и `px` можно только в `**/styles/tokens/**`.
 - `overrides` в `pnpm-workspace.yaml` держат конфиги stylelint для Vue на версиях под stylelint 16.
-- `apps/desktop/src/styles/tokens.css` — временные токены; настоящие токены PixoPro и Manrope будут в P-02.
-- Иконка `src-tauri/icons/source.svg` — заглушка; мобильные иконки удалены.
+- Иконка `src-tauri/icons/source.svg` — заглушка.
+
+Решения P-02 (согласованы с пользователем):
+
+- Дизайн-система — артефакт «PixoPro — дизайн-система» (claude.ai/artifact/HtNc1eRkzsXLjAW4PG3RhG):
+  правила в `project/README.md`, `02-layout.md`, `04-vue.md` (чек-лист ревью экрана). Макеты —
+  «Pixo Workspace — макеты» (claude.ai/artifact/VJyMgfKJUrQS6FGsMosCsF), экраны `project/*.dc.html`.
+- `styles/tokens/tokens.css` — копия токенов ДС один в один (как в pixo_front), руками не править,
+  исключён из prettier и stylelint. Размеры из макетов, которых нет в ДС, — в `tokens/workspace.css`.
+- Стили текста — токены `--text-*` для `font` + `--tracking-*`; px в компонентах нет совсем.
+- Компоненты — только нужные Workspace (без StageBadge/StatTile/MatchScore/ChatBubble).
+- Витрина — `apps/desktop/showcase.html`, только dev; e2e — по ней (фикстур `workspace-demo` ещё нет, P-05).
+- Каркас: полоса 72px + шапка 64px без логики; дерево файлов — P-10. Карта статус → тон бейджа — в core
+  с задачами про статусы.

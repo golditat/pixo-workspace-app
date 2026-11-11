@@ -13,3 +13,5 @@ apps/desktop/src-tauri/gen
 
 # Локальные переменные окружения
 .env*.local
+playwright-report
+test-results

@@ -3,3 +3,8 @@ apps/desktop/src-tauri/target
 apps/desktop/src-tauri/gen
 coverage
 dist
+
+# Копия токенов ДС PixoPro один в один — не форматировать.
+apps/desktop/src/styles/tokens/tokens.css
+playwright-report
+test-results
