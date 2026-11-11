@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+*.log
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Rust / Tauri
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen
+
+# Локальные переменные окружения
+.env*.local
