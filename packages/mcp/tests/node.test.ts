@@ -120,7 +120,7 @@ describe('workspace-mcp одним файлом по stdio', () => {
             }),
         );
         const { tools } = await client.listTools();
-        expect(tools).toHaveLength(6);
+        expect(tools).toHaveLength(7);
         const result = (await client.callTool({
             name: 'update_task',
             arguments: { id: 'TASK-0147', fields: { tags: ['акты'] }, why: 'Про акты.' },

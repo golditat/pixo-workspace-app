@@ -1,15 +1,16 @@
+# Встроенный агент (ТЗ, «Встроенные агенты»). Запускает человек кнопкой в приложении: на карточке
+# задачи или на доске для всех новых задач. Правка — через MR, утверждает админ.
 name: Агент триажа
 enabled: true
 instructions: agents/triage.md
-model: claude-sonnet-5-5
 triggers:
-  - on: task.created
-  - schedule: "0 6 * * 1-5"     # будни 9:00 по Москве
+  - on: task.created            # кнопка на карточке задачи
+  - schedule: "0 6 * * 1-5"     # кнопка на доске; сам агент по расписанию не запускается
   - manual: true
 access:
   read: ["tasks/**", "docs/**", "comments/**"]
   write: ["tasks/**", "comments/**"]
-tools: [search, read_doc, read_task, update_task, comment, find_duplicates]
+tools: [search, read_doc, read_task, list_tasks, update_task, comment, find_duplicates]
 policy:                         # auto | review | deny
   task.update.tags: auto
   task.update.type: auto
@@ -17,13 +18,7 @@ policy:                         # auto | review | deny
   task.update.body: review
   task.mark_duplicate: review
   comment.create: auto
-  task.update.status: deny
-  task.update.assignee: deny
-  task.create: deny
-  doc.edit: deny
-  "*": deny
+  "*": deny                     # всё неперечисленное запрещено
 limits:
-  monthly_rub: 2000
   max_changes_per_run: 20
-  max_runs_per_day: 50
-notify: [ivan-petrov]
+notify: [ivan-petrov]           # кому приходят предложения на ревью

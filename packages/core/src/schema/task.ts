@@ -10,6 +10,7 @@ import {
     slugSchema,
     tagSchema,
     taskIdSchema,
+    taskRefSchema,
 } from './primitives';
 import type { ScoreField, Workspace } from './workspace';
 
@@ -86,6 +87,7 @@ export function checkScoreValue(field: ScoreField, value: number): string | unde
 export function buildTaskSchema(options: TaskSchemaOptions = {}) {
     const prefix = options.prefix ?? DEFAULT_TASK_PREFIX;
     const taskId = taskIdSchema(prefix);
+    const taskRef = taskRefSchema(prefix);
     const epicId = z.union([taskId, z.string().regex(/^EPIC-\d+$/)], {
         error: `Ожидается номер задачи ${prefix}-0000 или EPIC-0`,
     });
@@ -99,13 +101,13 @@ export function buildTaskSchema(options: TaskSchemaOptions = {}) {
             status: oneOf(options.statuses, 'status'),
             assignee: loginSchema.optional(),
             epic: epicId.optional(),
-            parent: taskId.optional(),
+            parent: taskRef.optional(),
             sprint: sprintNameSchema.optional(),
             estimate: z.number().min(0.5).max(40).optional(),
             due: isoDateSchema.optional(),
-            blocked_by: z.array(taskId).optional(),
-            related: z.array(taskId).optional(),
-            duplicate_of: taskId.optional(),
+            blocked_by: z.array(taskRef).optional(),
+            related: z.array(taskRef).optional(),
+            duplicate_of: taskRef.optional(),
             tags: z.array(tagSchema).optional(),
             score: z.record(z.string(), scoreValueSchema).optional(),
             pin: z
@@ -143,6 +145,18 @@ export function buildTaskSchema(options: TaskSchemaOptions = {}) {
                         message: 'Задача не может быть дублем самой себя',
                         path: ['duplicate_of'],
                     });
+                }
+                // Черновик получает номер при отправке, ссылки на него переписываются тогда же.
+                for (const key of ['parent', 'blocked_by', 'related', 'duplicate_of'] as const) {
+                    const value = task[key];
+                    const refs = Array.isArray(value) ? value : value ? [value] : [];
+                    if (refs.some((ref) => ref.startsWith('draft:'))) {
+                        ctx.addIssue({
+                            code: 'custom',
+                            message: 'Ссылка draft:… допустима только в черновике задачи',
+                            path: [key],
+                        });
+                    }
                 }
             }
             for (const key of ['blocked_by', 'related', 'tags'] as const) {

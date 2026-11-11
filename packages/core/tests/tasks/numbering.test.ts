@@ -117,11 +117,50 @@ describe('план нумерации черновиков', () => {
         expect(plan[0]?.rewrites['docs/a.md']).toBe(
             `Задачи: [[TASK-0164]], [[draft:${late.ulid}#Раздел]].\n`,
         );
-        expect(plan[0]?.rewrites[late.path]).toContain('См. [[TASK-0164]].');
+        // Нумеруемый черновик переписывается целиком на своём шаге.
+        expect(plan[0]?.rewrites).not.toHaveProperty(late.path);
         expect(plan[1]?.text).toContain('См. [[TASK-0164]].');
         expect(plan[1]?.rewrites['docs/a.md']).toBe(
             'Задачи: [[TASK-0164]], [[TASK-0165#Раздел]].\n',
         );
+    });
+
+    it('ссылки draft: в полях черновиков — на номера, в обе стороны', () => {
+        const parent = createDraftTask(
+            {
+                title: 'Подзадача А',
+                type: 'feature',
+                status: 'backlog',
+                createdBy: 'agent:decomposition',
+                fields: { parent: 'TASK-0142', related: [`draft:${late.ulid}`] },
+            },
+            500,
+            () => 0.2,
+        );
+        const child = {
+            path: late.path,
+            text: late.text.replace(
+                'status: backlog\n',
+                `status: backlog\nparent: TASK-0142\nblocked_by: [TASK-0150, draft:${parent.ulid}]\n`,
+            ),
+        };
+        const plan = planDraftNumbering(
+            new Map([
+                ['tasks/TASK-0163.md', '---\nid: TASK-0163\n---\n'],
+                [parent.path, parent.text],
+                [child.path, child.text],
+            ]),
+        );
+        expect(plan.map((p) => p.id)).toEqual(['TASK-0164', 'TASK-0165']);
+        expect(plan[0]?.text).toContain('related: [TASK-0165]');
+        expect(plan[1]?.text).toContain('blocked_by: [TASK-0150, TASK-0164]');
+        expect(plan[1]?.text).toContain('parent: TASK-0142');
+        for (const step of plan) {
+            const parsed = parseMarkdown(step.text);
+            expect(parsed.success && checkFileData(step.path, parsed.file.data)).toMatchObject({
+                success: true,
+            });
+        }
     });
 
     it('битый черновик пропускается, его номер не занимается повторно', () => {

@@ -1,0 +1,23 @@
+# Встроенный агент (ТЗ, «Встроенные агенты»). Запускает человек кнопкой в приложении: на карточке
+# задачи или на доске для всех новых задач. Правка — через MR, утверждает админ.
+name: Агент триажа
+enabled: true
+instructions: agents/triage.md
+triggers:
+  - on: task.created            # кнопка на карточке задачи
+  - schedule: "0 6 * * 1-5"     # кнопка на доске; сам агент по расписанию не запускается
+  - manual: true
+access:
+  read: ["tasks/**", "docs/**", "comments/**"]
+  write: ["tasks/**", "comments/**"]
+tools: [search, read_doc, read_task, list_tasks, update_task, comment, find_duplicates]
+policy:                         # auto | review | deny
+  task.update.tags: auto
+  task.update.type: auto
+  task.update.epic: review
+  task.update.body: review
+  task.mark_duplicate: review
+  comment.create: auto
+  "*": deny                     # всё неперечисленное запрещено
+limits:
+  max_changes_per_run: 20

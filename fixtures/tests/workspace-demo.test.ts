@@ -158,7 +158,9 @@ describe('workspace-demo совпадает с макетами', () => {
             'maria-smirnova': { role: 'developer' },
             'alexey-k': { role: 'developer' },
         });
-        expect(data('agents/digest.yml').enabled).toBe(false);
+        // Встроенные агенты (P-34) — те же, что в шаблоне пространства, все включены.
+        for (const name of ['triage', 'statuses', 'decomposition', 'digest'])
+            expect(data(`agents/${name}.yml`).enabled).toBe(true);
         expect(data('agents/triage.yml').policy).toMatchObject({
             'task.update.epic': 'review',
             '*': 'deny',

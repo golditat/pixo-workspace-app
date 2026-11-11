@@ -70,13 +70,13 @@ export function createWorkspaceServer(options: ContextOptions): {
     );
     register(
         'read_doc',
-        'Полный текст файла пространства и разобранный frontmatter.',
+        'Полный текст файла пространства и разобранный frontmatter. path — путь (docs/payouts/sbp-spec.md) или ссылка из текста (sbp-spec, [[payouts/sbp-spec#Раздел]]).',
         { path: z.string().min(1) },
         (input) => tools.readDoc(input),
     );
     register(
         'read_task',
-        'Задача по номеру (TASK-0142), draft:<ulid> или пути: текст и frontmatter.',
+        'Задача по номеру (TASK-0142), draft:<ulid> или пути: текст, frontmatter и комментарии (если есть доступ к comments/).',
         { id: z.string().min(1) },
         (input) => tools.readTask(input),
     );
@@ -88,7 +88,7 @@ export function createWorkspaceServer(options: ContextOptions): {
     );
     register(
         'create_task',
-        'Новая задача-черновик; номер присвоится при мёрдже.',
+        'Новая задача-черновик; номер присвоится при синхронизации. Вернёт id draft:<ulid> — его можно ставить в parent, blocked_by и related других новых черновиков.',
         {
             title: z.string().min(3).max(160),
             type: z.string().min(1),
@@ -123,12 +123,13 @@ export function createWorkspaceServer(options: ContextOptions): {
     );
     register(
         'edit_doc',
-        'Правка раздела документа по заголовку: replace — заменить текст раздела, append — дописать.',
+        'Правка раздела документа по заголовку: replace — заменить текст раздела, append — дописать. Документа нет — создаётся с названием title.',
         {
             path: z.string().min(1),
             section: z.string().min(1),
             content: z.string(),
             mode: z.enum(['replace', 'append']).optional(),
+            title: z.string().min(1).optional().describe('Название нового документа'),
             why,
         },
         (input) => tools.editDoc(input),

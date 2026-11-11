@@ -1,6 +1,11 @@
-import { createMarkdown, parseMarkdown, serializeMarkdown } from '../format/markdown';
+import {
+    createMarkdown,
+    type MarkdownFile,
+    parseMarkdown,
+    serializeMarkdown,
+} from '../format/markdown';
 import { parseYaml } from '../format/yaml';
-import { DEFAULT_TASK_PREFIX } from '../schema/primitives';
+import { DEFAULT_TASK_PREFIX, DRAFT_REF_PATTERN } from '../schema/primitives';
 import { TASK_FIELD_ORDER } from '../schema/task';
 import { ulid, ULID_PATTERN } from './ulid';
 
@@ -32,6 +37,11 @@ export function draftUlid(path: string): string | null {
     if (!path.startsWith(`${DRAFTS_DIR}/`) || !path.endsWith('.md')) return null;
     const name = path.slice(DRAFTS_DIR.length + 1, -3);
     return ULID_PATTERN.test(name) ? name : null;
+}
+
+/** Ключ задачи в очереди по ссылке: черновик — по пути (`draft:<ulid>` → путь), номер — как есть. */
+export function queueKey(ref: string): string {
+    return DRAFT_REF_PATTERN.test(ref) ? `${DRAFTS_DIR}/${ref.slice('draft:'.length)}.md` : ref;
 }
 
 /** Подпись задачи в интерфейсе: номер или «Новая» для черновика. */
@@ -91,9 +101,32 @@ export interface DraftNumbering {
     rewrites: Record<string, string>;
 }
 
+/** Поля задачи, где может стоять ссылка `draft:<ulid>` (только в черновиках). */
+const REF_FIELDS = ['parent', 'blocked_by', 'related', 'duplicate_of'] as const;
+
+/** Ссылки `draft:<ulid>` в полях — на номера из `ids`; неизвестные черновики не трогаются. */
+function renumberRefs(
+    data: Record<string, unknown>,
+    ids: ReadonlyMap<string, string>,
+): Record<string, unknown> {
+    const swap = (value: unknown) =>
+        typeof value === 'string' && value.startsWith('draft:')
+            ? (ids.get(value.slice('draft:'.length)) ?? value)
+            : value;
+    const next = { ...data };
+    for (const key of REF_FIELDS) {
+        const value = next[key];
+        if (Array.isArray(value)) next[key] = value.map(swap);
+        else if (value !== undefined) next[key] = swap(value);
+    }
+    return next;
+}
+
 /**
  * План нумерации черновиков: по порядку создания (ULID), начиная со следующего свободного номера.
  * `files` — все файлы рабочей копии: путь → текст (тексты нужны для задач-черновиков и Markdown).
+ * Ссылки на черновики — `[[draft:<ulid>]]` в тексте и `draft:<ulid>` в полях других черновиков
+ * (декомпозиция, P-34) — переписываются на номера.
  */
 export function planDraftNumbering(
     files: ReadonlyMap<string, string>,
@@ -101,21 +134,34 @@ export function planDraftNumbering(
 ): DraftNumbering[] {
     const drafts = [...files.keys()].filter((path) => draftUlid(path) !== null).sort();
     let next = nextTaskNumber(files.keys(), prefix);
-    const texts = new Map(files);
-    const plan: DraftNumbering[] = [];
+    // Сначала номера всем: черновик может ссылаться и на тот, что нумеруется после него.
+    const ids = new Map<string, string>();
+    const parsedDrafts = new Map<string, MarkdownFile>();
     for (const draft of drafts) {
         // Битый черновик номер не получает и не занимает — его покажет проверка схемы.
-        const parsed = parseMarkdown(texts.get(draft) ?? '');
+        const parsed = parseMarkdown(files.get(draft) ?? '');
         if (!parsed.success) continue;
-        const id = formatTaskId(next, prefix);
+        parsedDrafts.set(draft, parsed.file);
+        ids.set(draftUlid(draft) ?? '', formatTaskId(next, prefix));
         next += 1;
-        parsed.file.data = { ...parsed.file.data, id };
+    }
+    const texts = new Map(files);
+    const plan: DraftNumbering[] = [];
+    for (const [draft, file] of parsedDrafts) {
+        const id = ids.get(draftUlid(draft) ?? '') ?? '';
+        let body = file.body;
+        for (const [ulidOf, other] of ids)
+            body = body.split(`[[draft:${ulidOf}`).join(`[[${other}`);
+        const text = serializeMarkdown(
+            { ...file, data: { ...renumberRefs(file.data, ids), id }, body },
+            TASK_FIELD_ORDER,
+        );
         const link = `[[draft:${draftUlid(draft) ?? ''}`;
-        parsed.file.body = parsed.file.body.split(link).join(`[[${id}`);
-        const text = serializeMarkdown(parsed.file, TASK_FIELD_ORDER);
         const rewrites: Record<string, string> = {};
         for (const [path, content] of texts) {
-            if (path === draft || !path.endsWith('.md') || !content.includes(link)) continue;
+            // Нумеруемые черновики переписаны целиком выше.
+            if (parsedDrafts.has(path) || !path.endsWith('.md') || !content.includes(link))
+                continue;
             const updated = content.split(link).join(`[[${id}`);
             rewrites[path] = updated;
             texts.set(path, updated);

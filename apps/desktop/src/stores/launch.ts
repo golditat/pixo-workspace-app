@@ -2,6 +2,7 @@ import {
     AGENT_LABELS,
     type AgentKind,
     agentsForTask,
+    agentsForWorkspace,
     launchPrompt,
     type LaunchTarget,
     type WorkspaceAgent,
@@ -45,6 +46,7 @@ export const useLaunchStore = defineStore('launch', () => {
     const applying = ref(false);
 
     const forTask = computed(() => agentsForTask(useWorkspaceStore().agents));
+    const forWorkspace = computed(() => agentsForWorkspace(useWorkspaceStore().agents));
 
     /** Запустить; вернёт текст ошибки или `null`. */
     async function start(agent: WorkspaceAgent, target: LaunchTarget): Promise<string | null> {
@@ -138,5 +140,15 @@ export const useLaunchStore = defineStore('launch', () => {
         proposal.value = null;
     }
 
-    return { launcher, running, proposal, applying, forTask, start, apply, discard };
+    return {
+        launcher,
+        running,
+        proposal,
+        applying,
+        forTask,
+        forWorkspace,
+        start,
+        apply,
+        discard,
+    };
 });

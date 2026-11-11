@@ -1,0 +1,21 @@
+# Встроенный агент (ТЗ, «Встроенные агенты»). Запускает человек кнопкой на карточке задачи.
+# Перевод в закрытый статус задачи, которую ждут другие (blocked_by), workspace-mcp всегда
+# отправляет на ревью — даже при task.update.status: auto.
+name: Агент статусов
+enabled: true
+instructions: agents/statuses.md
+triggers:
+  - on: branch.created
+  - on: pr.opened
+  - on: pr.merged
+  - manual: true
+access:
+  read: ["tasks/**", "comments/**"]
+  write: ["tasks/**", "comments/**"]
+tools: [read_task, list_tasks, update_task, comment, git_events]
+policy:
+  task.update.status: auto
+  comment.create: auto
+  "*": deny
+limits:
+  max_changes_per_run: 10

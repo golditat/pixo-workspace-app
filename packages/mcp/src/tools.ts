@@ -2,8 +2,12 @@ import {
     commentDir,
     createComment,
     createDraftTask,
+    createMarkdown,
     detectFileKind,
+    DOC_FIELD_ORDER,
     filterRows,
+    LinkResolver,
+    parseComment,
     parseMarkdown,
     readFrontmatter,
     serializeMarkdown,
@@ -99,16 +103,50 @@ export class WorkspaceTools {
         };
     }
 
-    /** `read_doc`: полный текст и разобранный frontmatter. */
+    /**
+     * Путь файла по пути или по ссылке, как в тексте: `sbp-spec`, `[[payouts/sbp-spec#Раздел]]`.
+     * Ссылка разрешается только среди файлов, которые можно читать.
+     */
+    private resolve(input: string): string {
+        const target = input
+            .trim()
+            .replace(/^!?\[\[/, '')
+            .replace(/\]\]$/, '')
+            .split('|')[0]!
+            .split('#')[0]!
+            .trim();
+        const path = normalizePath(target);
+        if (this.ctx.fs.read(path) !== null) return path;
+        return new LinkResolver(this.ctx.readable()).resolve(target) ?? path;
+    }
+
+    /** `read_doc`: полный текст и разобранный frontmatter; путь или ссылка `[[…]]`. */
     readDoc(input: { path: string }) {
-        const { path, text } = this.ctx.read(input.path);
+        const { path, text } = this.ctx.read(this.resolve(input.path));
         return { path, ...parsed(text), text };
     }
 
-    /** `read_task`: по номеру, `draft:<ulid>` или пути. */
+    /** `read_task`: по номеру, `draft:<ulid>` или пути; с комментариями, которые можно читать. */
     readTask(input: { id: string }) {
         const { path, text } = this.ctx.read(taskPath(input.id));
-        return { path, ...parsed(text), text };
+        const data = parsed(text);
+        const id = typeof data.frontmatter.id === 'string' ? data.frontmatter.id : null;
+        const dir = id ? `${commentDir(id)}/` : null;
+        const comments = dir
+            ? this.ctx
+                  .readable()
+                  .filter((p) => p.startsWith(dir) && p.endsWith('.md'))
+                  .map((p) => parseComment(p, this.ctx.fs.read(p) ?? ''))
+                  .sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : 0))
+                  .map((c) => ({
+                      path: c.path,
+                      author: c.author,
+                      created: c.created,
+                      ...(c.replyTo ? { reply_to: c.replyTo } : {}),
+                      text: c.body,
+                  }))
+            : [];
+        return { path, ...data, text, comments };
     }
 
     /** `list_tasks`: фильтр из M3, до 500 строк. */
@@ -227,16 +265,24 @@ export class WorkspaceTools {
         return this.save('comment', comment.path, comment.text, input.why);
     }
 
-    /** `edit_doc`: правка раздела документа (`replace` или `append`); раздела нет — добавляется. */
+    /**
+     * `edit_doc`: правка раздела документа (`replace` или `append`); раздела нет — добавляется.
+     * Документа нет — создаётся (`doc.create`): frontmatter с `title`, заголовок `#` и раздел.
+     */
     editDoc(input: {
         path: string;
         section: string;
         content: string;
         mode?: 'replace' | 'append';
+        title?: string;
         why: string;
     }) {
-        const { path, text } = this.ctx.read(input.path);
+        const path = normalizePath(input.path);
         if (detectFileKind(path) !== 'doc') throw new ToolError(`${path} — не документ`);
+        const problem = this.ctx.readProblem(path);
+        if (problem) throw new ToolError(`Чтение запрещено: ${problem}`);
+        const existing = this.ctx.fs.read(path);
+        const text = existing ?? newDoc(path, input.title);
         const next = editSection(text, input.section, input.content, input.mode ?? 'replace');
         return this.save('edit_doc', path, next, input.why);
     }
@@ -276,6 +322,12 @@ export class WorkspaceTools {
             note: 'Кодовые репозитории пока не подключены к workspace-mcp',
         };
     }
+}
+
+/** Новый документ: `title` во frontmatter и `#` в теле; без названия — имя файла. */
+export function newDoc(path: string, title?: string): string {
+    const name = title?.trim() || (path.split('/').pop() ?? path).replace(/\.md$/, '');
+    return serializeMarkdown(createMarkdown({ title: name }, `# ${name}\n`), DOC_FIELD_ORDER);
 }
 
 /**

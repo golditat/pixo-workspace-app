@@ -76,3 +76,37 @@ test('ошибка агента — уведомление, окна нет', as
     ).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+// P-34: встроенные агенты. Сводки — на всём пространстве, кнопкой «Запустить агента» на доске.
+test('агент сводок с доски: документ дня; «Применить» пишет его', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Задачи', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Задачи' })).toBeVisible();
+    await page.getByRole('button', { name: 'Запустить агента' }).click();
+    await page.getByRole('button', { name: 'Агент сводок' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Предложения: Агент сводок' });
+    await expect(dialog).toBeVisible();
+    const doc = dialog.getByRole('region', { name: /^docs\/daily\/\d{4}-\d{2}-\d{2}\.md$/ });
+    await expect(doc).toContainText('новый файл');
+    await expect(doc.locator('.proposals__entry')).toContainText('Ежедневная сводка');
+    const path = (await doc.getAttribute('aria-label')) ?? '';
+    await dialog.getByRole('button', { name: 'Применить' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Агент сводок: изменения применены (1 файл)')).toBeVisible();
+    expect(await page.evaluate((p) => window.__pixoWorkspace?.read(p), path)).toContain(
+        '**Зависли:** нет.',
+    );
+});
+
+test('декомпозиция на задаче: две подзадачи-черновика на утверждение', async ({ page }) => {
+    await openTask(page);
+    await page.getByRole('button', { name: 'Агент', exact: true }).click();
+    await page.getByRole('button', { name: 'Агент декомпозиции' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Предложения: Агент декомпозиции' });
+    await expect(dialog.getByRole('region', { name: /^tasks\/_drafts\// })).toHaveCount(2);
+    await expect(
+        dialog.locator('.proposals__line--add', { hasText: 'blocked_by: [draft:' }),
+    ).toHaveCount(1);
+    await dialog.getByRole('button', { name: 'Отменить' }).click();
+    await expect(dialog).toBeHidden();
+});

@@ -61,6 +61,22 @@ export function taskIdSchema(prefix: string = DEFAULT_TASK_PREFIX) {
     return z.string().regex(taskIdPattern(prefix), `Ожидается номер задачи ${prefix}-0000`);
 }
 
+/** Ссылка на черновик задачи: `draft:<ulid>`. Допустима только в другом черновике (P-34). */
+export const DRAFT_REF_PATTERN = /^draft:[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/**
+ * Ссылка на задачу в `parent`, `blocked_by`, `related`, `duplicate_of`: номер или `draft:<ulid>`.
+ * Что ссылки на черновики стоят только в черновиках, проверяет схема задачи.
+ */
+export function taskRefSchema(prefix: string = DEFAULT_TASK_PREFIX) {
+    return z
+        .string()
+        .regex(
+            new RegExp(`^(?:${prefix}-\\d{4,}|draft:[0-9A-HJKMNP-TV-Z]{26})$`),
+            `Ожидается номер задачи ${prefix}-0000 или draft:<ulid>`,
+        );
+}
+
 /** Есть ли в массиве повторы. */
 export function hasDuplicates(values: readonly unknown[]): boolean {
     return new Set(values).size !== values.length;

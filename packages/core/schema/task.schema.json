@@ -46,7 +46,7 @@
         },
         "parent": {
             "type": "string",
-            "pattern": "^TASK-\\d{4,}$"
+            "pattern": "^(?:TASK-\\d{4,}|draft:[0-9A-HJKMNP-TV-Z]{26})$"
         },
         "sprint": {
             "type": "string",
@@ -66,19 +66,19 @@
             "type": "array",
             "items": {
                 "type": "string",
-                "pattern": "^TASK-\\d{4,}$"
+                "pattern": "^(?:TASK-\\d{4,}|draft:[0-9A-HJKMNP-TV-Z]{26})$"
             }
         },
         "related": {
             "type": "array",
             "items": {
                 "type": "string",
-                "pattern": "^TASK-\\d{4,}$"
+                "pattern": "^(?:TASK-\\d{4,}|draft:[0-9A-HJKMNP-TV-Z]{26})$"
             }
         },
         "duplicate_of": {
             "type": "string",
-            "pattern": "^TASK-\\d{4,}$"
+            "pattern": "^(?:TASK-\\d{4,}|draft:[0-9A-HJKMNP-TV-Z]{26})$"
         },
         "tags": {
             "type": "array",

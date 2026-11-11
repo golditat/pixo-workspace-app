@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
     agentsForTask,
+    agentsForWorkspace,
     commitMessage,
     LAUNCH_SCHEMA,
+    launchEvent,
     launchPrompt,
+    moscowDate,
     workspaceAgents,
 } from '../../src';
 
@@ -42,11 +45,23 @@ describe('агенты для запуска из приложения', () => {
         expect(workspaceAgents(files, 'agents:\n  enabled: true\n')).toHaveLength(4);
     });
 
-    it('для карточки задачи — события задач и ручной запуск', () => {
+    it('для карточки задачи — события задач и репозиториев, ручной запуск', () => {
         expect(agentsForTask(workspaceAgents(files, null)).map((a) => a.label)).toEqual([
             'Декомпозиция',
+            'Статусы',
             'Триаж',
         ]);
+    });
+
+    it('для пространства — агенты с расписанием; дата по Москве', () => {
+        expect(agentsForWorkspace(workspaceAgents(files, null)).map((a) => a.label)).toEqual([
+            'Сводки',
+        ]);
+        expect(moscowDate(Date.parse('2026-11-09T21:30:00Z'))).toBe('2026-11-10');
+        expect(moscowDate(Date.parse('2026-11-09T20:59:00Z'))).toBe('2026-11-09');
+        expect(launchEvent({ kind: 'workspace', date: '2026-11-10' })).toBe(
+            'Человек запустил тебя вручную на всём пространстве. Сегодня 2026-11-10 (дата по Москве).',
+        );
     });
 
     it('промпт: правила инструментов, CLAUDE.md, инструкция, событие', () => {
