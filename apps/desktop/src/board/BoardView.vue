@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { type Board, type BoardCard as Card, type BoardFilter, dayMonth } from '@pixo/core';
-import { Plus } from 'lucide-vue-next';
+import { FileUp, Plus } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 import { PxButton, PxChip, PxInput, PxModal, PxSegmented } from '../ui';
@@ -19,6 +19,7 @@ const emit = defineEmits<{
     move: [path: string, status: string];
     open: [path: string];
     create: [title: string, status: string | undefined];
+    import: [];
 }>();
 
 const scope = defineModel<'board' | 'list' | 'mine'>('scope', { required: true });
@@ -150,16 +151,31 @@ function submitCreate(): void {
                 <h1 class="board__title">Задачи</h1>
                 <span class="board__subtitle">{{ subtitle }}</span>
             </div>
-            <PxButton @click="startCreate()">
-                <template #icon>
-                    <Plus
-                        :size="18"
-                        :stroke-width="2"
-                        aria-hidden="true"
-                    />
-                </template>
-                Создать задачу
-            </PxButton>
+            <div class="board__actions">
+                <PxButton
+                    variant="secondary"
+                    @click="emit('import')"
+                >
+                    <template #icon>
+                        <FileUp
+                            :size="18"
+                            :stroke-width="2"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    Импорт из Jira
+                </PxButton>
+                <PxButton @click="startCreate()">
+                    <template #icon>
+                        <Plus
+                            :size="18"
+                            :stroke-width="2"
+                            aria-hidden="true"
+                        />
+                    </template>
+                    Создать задачу
+                </PxButton>
+            </div>
         </div>
 
         <div class="board__filters">
@@ -342,6 +358,12 @@ function submitCreate(): void {
     gap: var(--space-16);
     align-items: flex-end;
     justify-content: space-between;
+}
+
+.board__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-12);
 }
 
 .board__heading {

@@ -157,6 +157,11 @@
                     "pattern": "^agent:[a-z0-9][a-z0-9-]*$"
                 }
             ]
+        },
+        "external_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
         }
     },
     "required": [

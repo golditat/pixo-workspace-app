@@ -24,7 +24,7 @@ fn gitlab_device_flow_stores_token_in_keychain_only() {
         .mock("POST", "/oauth/authorize_device")
         .match_body(Matcher::AllOf(vec![
             Matcher::UrlEncoded("client_id".into(), "client-1".into()),
-            Matcher::UrlEncoded("scope".into(), "read_api write_repository".into()),
+            Matcher::UrlEncoded("scope".into(), "api write_repository".into()),
         ]))
         .with_body(code_body())
         .create();

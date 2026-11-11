@@ -4,6 +4,7 @@ pub mod auth;
 mod commands;
 pub mod error;
 pub mod git;
+pub mod hosting;
 pub mod keychain;
 pub mod secret;
 
@@ -38,6 +39,7 @@ pub fn run() {
             commands::repo_file_history,
             commands::repo_read_at_commit,
             commands::repo_commits_since,
+            commands::repo_propose,
             commands::repo_move,
             commands::repo_remove,
         ])

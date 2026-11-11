@@ -1,0 +1,133 @@
+//! API хостинга: открыть MR в GitLab или PR в GitHub из ветки, которую приложение уже отправило.
+//! Нужен для импорта (M8) и для изменений, уходящих на утверждение.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::auth::{HostKind, Provider};
+use crate::error::{Error, Result};
+use crate::secret::Secret;
+
+/// Что открыть: ветка с изменениями → `main`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequestDraft {
+    pub source: String,
+    pub target: String,
+    pub title: String,
+    pub description: String,
+}
+
+/// Открытый MR/PR.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeRequest {
+    pub url: String,
+    pub number: u64,
+}
+
+/// `group/project` из адреса репозитория: `https://gitlab.com/pixo_pro/knowledge.git`,
+/// `git@gitlab.com:pixo_pro/knowledge.git`, с подгруппами GitLab.
+pub fn project_path(remote: &str) -> Result<String> {
+    let rest = if let Some(rest) = remote.strip_prefix("git@") {
+        rest.split_once(':').map(|(_, path)| path)
+    } else {
+        remote
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .map(|(_, path)| path)
+    };
+    let path = rest
+        .map(|p| p.trim_end_matches('/').trim_end_matches(".git"))
+        .filter(|p| p.contains('/') && !p.starts_with('/'))
+        .ok_or_else(|| Error::Other(format!("Не понять проект по адресу {remote}")))?;
+    Ok(path.to_owned())
+}
+
+/// Адрес API хостинга.
+pub fn api_base(provider: &Provider) -> String {
+    match provider.kind {
+        HostKind::Gitlab => format!("{}/api/v4", provider.base_url),
+        HostKind::Github if provider.base_url == "https://github.com" => "https://api.github.com".into(),
+        HostKind::Github => format!("{}/api/v3", provider.base_url),
+    }
+}
+
+#[derive(Deserialize)]
+struct GitlabMr {
+    iid: u64,
+    web_url: String,
+}
+
+#[derive(Deserialize)]
+struct GithubPr {
+    number: u64,
+    html_url: String,
+}
+
+/// Открыть MR (GitLab) или PR (GitHub). `api` — адрес API (в тестах — локальный сервер).
+pub fn open_merge_request(
+    kind: HostKind,
+    api: &str,
+    token: &Secret,
+    project: &str,
+    draft: &MergeRequestDraft,
+) -> Result<MergeRequest> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .build()
+        .into();
+    let mut response = match kind {
+        HostKind::Gitlab => {
+            let encoded = project.replace('/', "%2F");
+            agent
+                .post(&format!("{api}/projects/{encoded}/merge_requests"))
+                .header("Authorization", &format!("Bearer {}", token.expose()))
+                .send_json(serde_json::json!({
+                    "source_branch": draft.source,
+                    "target_branch": draft.target,
+                    "title": draft.title,
+                    "description": draft.description,
+                    "remove_source_branch": true,
+                }))?
+        }
+        HostKind::Github => agent
+            .post(&format!("{api}/repos/{project}/pulls"))
+            .header("Authorization", &format!("Bearer {}", token.expose()))
+            .header("Accept", "application/vnd.github+json")
+            .send_json(serde_json::json!({
+                "head": draft.source,
+                "base": draft.target,
+                "title": draft.title,
+                "body": draft.description,
+            }))?,
+    };
+    let status = response.status();
+    if !status.is_success() {
+        // Тело ответа без токена: хостинг его не возвращает, а заголовки мы не пишем.
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let short: String = text.chars().take(300).collect();
+        return Err(Error::Http(format!(
+            "{} при открытии MR: {short}",
+            status.as_u16()
+        )));
+    }
+    match kind {
+        HostKind::Gitlab => {
+            let mr: GitlabMr = response.body_mut().read_json()?;
+            Ok(MergeRequest {
+                url: mr.web_url,
+                number: mr.iid,
+            })
+        }
+        HostKind::Github => {
+            let pr: GithubPr = response.body_mut().read_json()?;
+            Ok(MergeRequest {
+                url: pr.html_url,
+                number: pr.number,
+            })
+        }
+    }
+}

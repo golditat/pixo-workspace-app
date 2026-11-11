@@ -2,6 +2,7 @@ export * from './comments';
 export * from './docs';
 export * from './editor';
 export * from './format';
+export * from './import';
 export * from './links';
 export * from './merge';
 export * from './notify';

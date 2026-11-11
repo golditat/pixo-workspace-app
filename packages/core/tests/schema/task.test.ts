@@ -120,9 +120,25 @@ describe('задача: правила workspace.yml', () => {
 describe('задача: служебное', () => {
     it('порядок полей совпадает с таблицей ТЗ', () => {
         expect(TASK_FIELD_ORDER[0]).toBe('id');
-        expect(TASK_FIELD_ORDER.at(-1)).toBe('created_by');
+        // Таблица ТЗ кончается на created_by; external_id добавлен импортом (P-18) после неё.
+        expect(TASK_FIELD_ORDER.slice(-2)).toEqual(['created_by', 'external_id']);
         expect(new Set(TASK_FIELD_ORDER).size).toBe(TASK_FIELD_ORDER.length);
         expect(Object.keys(taskSchema.shape)).toEqual([...TASK_FIELD_ORDER]);
+    });
+
+    it('external_id — непустая строка до 100 символов', () => {
+        const base = {
+            id: 'TASK-0001',
+            title: 'Задача',
+            type: 'feature',
+            status: 'todo',
+            created: '2026-11-04T10:00:00Z',
+            updated: '2026-11-04T10:00:00Z',
+            created_by: 'margarita-p',
+        };
+        expect(taskSchema.safeParse({ ...base, external_id: 'PIXO-123' }).success).toBe(true);
+        expect(taskSchema.safeParse({ ...base, external_id: ' ' }).success).toBe(false);
+        expect(taskSchema.safeParse({ ...base, external_id: 'x'.repeat(101) }).success).toBe(false);
     });
 
     it('scoreNumber достаёт число из обеих форм', () => {

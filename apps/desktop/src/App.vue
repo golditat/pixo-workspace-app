@@ -18,6 +18,7 @@ import FileDialogs from './files/FileDialogs.vue';
 import FileTree from './files/FileTree.vue';
 import type { FileDialog, HistoryEntry } from './files/types';
 import { currentIdentity } from './identity';
+import ImportWizard from './import/ImportWizard.vue';
 import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
@@ -25,6 +26,7 @@ import type { SectionId } from './layout/sections';
 import TaskList from './list/TaskList.vue';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
 import { useBoardStore } from './stores/board';
+import { PREVIEW_SIZE, useImportStore } from './stores/import';
 import { useListStore } from './stores/list';
 import { useNotificationsStore } from './stores/notifications';
 import { useSyncStore } from './stores/sync';
@@ -44,6 +46,12 @@ const task = useTaskStore();
 const notifications = useNotificationsStore();
 const board = useBoardStore();
 const list = useListStore();
+const importer = useImportStore();
+const importOpen = ref(false);
+async function startImport(): Promise<void> {
+    await importer.open();
+    importOpen.value = true;
+}
 const sprintIds = computed(() =>
     [...workspace.texts.keys()]
         .filter((p) => /^sprints\/[^/]+\.md$/.test(p))
@@ -309,6 +317,7 @@ const syncTone = computed<SyncTone>(() => {
             @move="board.move"
             @open="openFromBoard"
             @create="createFromBoard"
+            @import="startImport"
         >
             <template #list>
                 <TaskList
@@ -444,6 +453,25 @@ const syncTone = computed<SyncTone>(() => {
             :templates="workspace.templates"
             @close="fileDialog = null"
             @submit="submitFile"
+        />
+        <ImportWizard
+            v-model:open="importOpen"
+            v-model:mapping="importer.mapping"
+            :step="importer.step"
+            :headers="importer.table?.headers ?? []"
+            :plan="importer.plan"
+            :statuses="workspace.statuses"
+            :types="importer.types"
+            :members="workspace.members"
+            :sprints="importer.sprints"
+            :busy="importer.busy"
+            :error="importer.error"
+            :result="importer.result"
+            :file-name="importer.fileName"
+            :preview-size="PREVIEW_SIZE"
+            @file="importer.loadFile"
+            @step="(step) => (importer.step = step)"
+            @submit="importer.submit"
         />
         <ConflictDialog
             v-model:open="conflictOpen"
