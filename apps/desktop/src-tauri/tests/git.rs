@@ -704,3 +704,94 @@ fn snapshot_move_and_remove() {
     assert_eq!(repo.list_files("").unwrap(), vec!["tasks/TASK-0142.md"]);
     assert!(matches!(repo.remove_path("/etc"), Err(Error::BadPath(_))));
 }
+
+/// История как `git log --follow`: правки, переименование, коммит агента, старые версии.
+#[test]
+fn file_history_follows_renames() {
+    let world = World::new();
+    let repo = world.client("a");
+    let mut seconds = 1_800_000_000;
+    let commit = |repo: &Repo, message: &str, name: &str, seconds: i64| {
+        let git = Repository::open(repo.path()).unwrap();
+        let mut index = git.index().unwrap();
+        index
+            .add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None)
+            .unwrap();
+        index.update_all(["*"].iter(), None).unwrap();
+        index.write().unwrap();
+        let tree = git.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig =
+            git2::Signature::new(name, &format!("{name}@example.com"), &git2::Time::new(seconds, 0)).unwrap();
+        let parent = git.head().unwrap().peel_to_commit().unwrap();
+        git.commit(Some("HEAD"), &sig, &sig, message, &tree, &[&parent])
+            .unwrap()
+            .to_string()
+    };
+
+    fs::create_dir_all(repo.path().join("docs")).unwrap();
+    fs::write(repo.path().join("docs/spec.md"), "v1\n").unwrap();
+    seconds += 60;
+    let first = commit(&repo, "docs: create spec", "Иван Петров", seconds);
+    fs::write(repo.path().join("docs/other.md"), "x\n").unwrap();
+    seconds += 60;
+    commit(&repo, "docs: create other", "Мария", seconds);
+    fs::write(repo.path().join("docs/spec.md"), "v2 — поток выплаты уточнён\n").unwrap();
+    seconds += 60;
+    commit(&repo, "Уточнён поток выплаты", "Иван Петров", seconds);
+    fs::rename(
+        repo.path().join("docs/spec.md"),
+        repo.path().join("docs/sbp-spec.md"),
+    )
+    .unwrap();
+    seconds += 60;
+    commit(&repo, "docs: rename spec → sbp-spec", "Мария", seconds);
+    fs::write(
+        repo.path().join("docs/sbp-spec.md"),
+        "v2 — поток выплаты уточнён\n[[TASK-0147]]\n",
+    )
+    .unwrap();
+    seconds += 60;
+    let agent = commit(
+        &repo,
+        "Добавлена ссылка на TASK-0147\n\nAgent: digest\nAgent-Run: https://ci/1",
+        "pixo-workspace-agents[bot]",
+        seconds,
+    );
+
+    let history = repo.file_history("docs/sbp-spec.md", 50).unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|e| (e.summary.as_str(), e.path.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("Добавлена ссылка на TASK-0147", "docs/sbp-spec.md"),
+            ("docs: rename spec → sbp-spec", "docs/sbp-spec.md"),
+            ("Уточнён поток выплаты", "docs/spec.md"),
+            ("docs: create spec", "docs/spec.md"),
+        ]
+    );
+    assert_eq!(history[0].agent.as_deref(), Some("digest"));
+    assert_eq!(history[0].commit, agent);
+    assert_eq!(history[2].author, "Иван Петров");
+    assert_eq!(history[2].time, seconds - 120);
+    assert_eq!(history[2].agent, None);
+    assert_eq!(repo.file_history("docs/sbp-spec.md", 2).unwrap().len(), 2);
+
+    // Версия на старом коммите — по старому пути.
+    assert_eq!(
+        repo.read_at_commit(&first, "docs/spec.md").unwrap().as_deref(),
+        Some("v1\n")
+    );
+    assert_eq!(repo.read_at_commit(&first, "docs/sbp-spec.md").unwrap(), None);
+    assert!(repo.read_at_commit("не-хэш", "docs/spec.md").is_err());
+    assert!(matches!(repo.file_history("../x", 5), Err(Error::BadPath(_))));
+    assert_eq!(repo.file_history("docs/нет.md", 5).unwrap(), Vec::new());
+
+    let dir = TempDir::new().unwrap();
+    Repository::init(dir.path()).unwrap();
+    assert_eq!(
+        Repo::open(dir.path()).unwrap().file_history("a.md", 5).unwrap(),
+        Vec::new()
+    );
+}

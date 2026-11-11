@@ -263,3 +263,17 @@ pub async fn repo_read_many(
 ) -> Result<std::collections::HashMap<String, Option<String>>> {
     blocking(move || Ok(Repo::open(&path)?.read_many(&files)?.into_iter().collect())).await
 }
+
+#[tauri::command]
+pub async fn repo_file_history(
+    path: PathBuf,
+    file: String,
+    limit: Option<usize>,
+) -> Result<Vec<crate::git::HistoryEntry>> {
+    blocking(move || Repo::open(&path)?.file_history(&file, limit.unwrap_or(50))).await
+}
+
+#[tauri::command]
+pub async fn repo_read_at_commit(path: PathBuf, commit: String, file: String) -> Result<Option<String>> {
+    blocking(move || Repo::open(&path)?.read_at_commit(&commit, &file)).await
+}

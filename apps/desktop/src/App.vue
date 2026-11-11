@@ -3,10 +3,12 @@ import { plural, type SlashCommand, type TreeNode } from '@pixo/core';
 import { FileText } from 'lucide-vue-next';
 import { computed, onMounted, ref, watch } from 'vue';
 
+import CompareDialog from './files/CompareDialog.vue';
+import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
 import FileDialogs from './files/FileDialogs.vue';
 import FileTree from './files/FileTree.vue';
-import type { FileDialog } from './files/types';
+import type { FileDialog, HistoryEntry } from './files/types';
 import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
@@ -75,6 +77,25 @@ async function submitFile(value: {
     }
     if (dialog.kind === 'rename') await workspace.rename(dialog.node, value.title);
     if (dialog.kind === 'delete') await workspace.remove(dialog.node.path);
+}
+
+// «Сравнить» из истории: версия и текущий текст.
+const comparison = ref<{
+    title: string;
+    before: string;
+    after: string;
+    entry: HistoryEntry;
+} | null>(null);
+
+async function compare(entry: HistoryEntry): Promise<void> {
+    const { before, after } = await workspace.compareWith(entry);
+    comparison.value = { title: `Сравнение с версией «${entry.summary}»`, before, after, entry };
+}
+
+async function revertCompared(): Promise<void> {
+    const entry = comparison.value?.entry;
+    comparison.value = null;
+    if (entry) await workspace.revert(entry);
 }
 
 function openLink(target: string): void {
@@ -180,17 +201,30 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
-        <DocumentView
+        <div
             v-if="openFile && workspace.openText !== null"
-            :path="openFile.path"
-            :text="workspace.openText"
-            :links="workspace.links"
-            :members="workspace.members"
-            :resolve="workspace.resolve"
-            @save="workspace.save"
-            @open-link="openLink"
-            @command="runCommand"
-        />
+            class="app__document"
+        >
+            <DocumentView
+                :path="openFile.path"
+                :text="workspace.openText"
+                :links="workspace.links"
+                :members="workspace.members"
+                :resolve="workspace.resolve"
+                @save="workspace.save"
+                @open-link="openLink"
+                @command="runCommand"
+            />
+            <DocPanel
+                :tasks="workspace.linkedTasks"
+                :backlinks="workspace.backlinkItems"
+                :history="workspace.history"
+                :author="workspace.historyAuthor"
+                @open="workspace.select"
+                @compare="compare"
+                @revert="workspace.revert"
+            />
+        </div>
         <PxEmptyState
             v-else-if="workspace.port"
             title="Выберите документ"
@@ -217,6 +251,11 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </PxEmptyState>
+        <CompareDialog
+            :comparison="comparison"
+            @close="comparison = null"
+            @revert="revertCompared"
+        />
         <FileDialogs
             :dialog="fileDialog"
             :templates="workspace.templates"
@@ -232,6 +271,17 @@ const syncTone = computed<SyncTone>(() => {
 </template>
 
 <style scoped>
+.app__document {
+    display: flex;
+    gap: var(--space-24);
+    align-items: flex-start;
+}
+
+.app__document > :first-child {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
 .app__notices {
     display: flex;
     flex-direction: column;

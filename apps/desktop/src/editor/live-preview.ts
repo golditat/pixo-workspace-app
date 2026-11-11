@@ -10,6 +10,8 @@ import {
 } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
 
+import { ChartWidget, MermaidWidget } from './blocks';
+
 /** Есть ли файл по цели ссылки — битые ссылки подсвечиваются. */
 export const linkResolver = Facet.define<(target: string) => boolean, (target: string) => boolean>({
     combine: (values) => values[0] ?? (() => true),
@@ -352,6 +354,29 @@ function blockDecorations(state: EditorState): DecorationSet {
                 return false;
             }
             if (node.name === 'FencedCode') {
+                const from = state.doc.lineAt(node.from).from;
+                const to = state.doc.lineAt(node.to).to;
+                const info = node.node.getChild('CodeInfo');
+                const lang = info
+                    ? state.doc.sliceString(info.from, info.to).trim().toLowerCase()
+                    : '';
+                if ((lang === 'mermaid' || lang === 'chart') && !selected(from, to)) {
+                    // Схема и график (AR-1) — картинкой, пока курсор не внутри блока.
+                    const first = state.doc.lineAt(from).number;
+                    const last = state.doc.lineAt(to).number;
+                    const closed =
+                        /^\s*(```|~~~)\s*$/.test(state.doc.line(last).text) && last > first;
+                    const body = state.sliceDoc(
+                        state.doc.line(Math.min(first + 1, last)).from,
+                        closed ? state.doc.line(last).from : to,
+                    );
+                    const widget =
+                        lang === 'mermaid'
+                            ? new MermaidWidget(body)
+                            : new ChartWidget(body, state.sliceDoc());
+                    ranges.push(Decoration.replace({ widget, block: true }).range(from, to));
+                    return false;
+                }
                 for (let pos = node.from; pos <= node.to;) {
                     const line = state.doc.lineAt(pos);
                     ranges.push(Decoration.line({ class: 'cm-code-block' }).range(line.from));

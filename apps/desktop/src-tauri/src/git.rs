@@ -58,6 +58,42 @@ pub enum ChangeState {
     Deleted,
 }
 
+/// Запись истории файла.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub commit: String,
+    /// Путь файла в этом коммите (до переименования — старый).
+    pub path: String,
+    pub author: String,
+    pub email: String,
+    /// Время коммита, секунды Unix.
+    pub time: i64,
+    /// Первая строка сообщения.
+    pub summary: String,
+    /// Имя агента из трейлера `Agent:` — коммит сделал агент.
+    pub agent: Option<String>,
+}
+
+fn history_entry(commit: &git2::Commit, path: &Path) -> Result<HistoryEntry> {
+    let message = commit.message().unwrap_or_default();
+    let agent = message
+        .lines()
+        .find_map(|line| line.strip_prefix("Agent: "))
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty());
+    let author = commit.author();
+    Ok(HistoryEntry {
+        commit: commit.id().to_string(),
+        path: path.to_string_lossy().replace('\\', "/"),
+        author: author.name().unwrap_or_default().to_owned(),
+        email: author.email().unwrap_or_default().to_owned(),
+        time: commit.time().seconds(),
+        summary: message.lines().next().unwrap_or_default().to_owned(),
+        agent,
+    })
+}
+
 /// Сколько байт начала Markdown-файла отдаёт снимок: хватает на frontmatter и заголовок.
 pub const SNAPSHOT_HEAD: usize = 4096;
 
@@ -355,6 +391,65 @@ impl Repo {
             entries.push(SnapshotEntry { path, head });
         }
         Ok(entries)
+    }
+
+    /// История файла как `git log --follow`: коммиты, где он менялся, с учётом переименований.
+    /// Новые сверху; `limit` — сколько записей вернуть.
+    pub fn file_history(&self, path: &str, limit: usize) -> Result<Vec<HistoryEntry>> {
+        let mut current = checked_path(path)?;
+        let Some(head) = self.head_oid()? else {
+            return Ok(Vec::new());
+        };
+        let mut walk = self.repo.revwalk()?;
+        walk.push(head)?;
+        walk.set_sorting(git2::Sort::TIME | git2::Sort::TOPOLOGICAL)?;
+        let mut entries = Vec::new();
+        for oid in walk {
+            if entries.len() >= limit {
+                break;
+            }
+            let commit = self.repo.find_commit(oid?)?;
+            let tree = commit.tree()?;
+            let Some(id) = tree.get_path(&current).ok().map(|e| e.id()) else {
+                continue;
+            };
+            let parent_tree = match commit.parent(0) {
+                Ok(parent) => Some(parent.tree()?),
+                Err(_) => None,
+            };
+            let parent_id = parent_tree
+                .as_ref()
+                .and_then(|t| t.get_path(&current).ok().map(|e| e.id()));
+            if parent_id == Some(id) {
+                continue;
+            }
+            entries.push(history_entry(&commit, &current)?);
+            let Some(parent_tree) = parent_tree else { break };
+            if parent_id.is_none() {
+                // Файла не было в родителе: создан здесь или переименован — ищем старое имя.
+                let mut diff = self
+                    .repo
+                    .diff_tree_to_tree(Some(&parent_tree), Some(&tree), None)?;
+                diff.find_similar(Some(git2::DiffFindOptions::new().renames(true)))?;
+                let old = diff.deltas().find_map(|delta| {
+                    let renamed = delta.status() == git2::Delta::Renamed;
+                    let to = delta.new_file().path()?;
+                    (renamed && to == current.as_path())
+                        .then(|| delta.old_file().path().map(Path::to_path_buf))?
+                });
+                match old {
+                    Some(old) => current = old,
+                    None => break,
+                }
+            }
+        }
+        Ok(entries)
+    }
+
+    /// Файл на коммите — для «Сравнить» и «Вернуть эту версию». `None` — файла там нет.
+    pub fn read_at_commit(&self, commit: &str, path: &str) -> Result<Option<String>> {
+        let relative = checked_path(path)?;
+        self.read_blob(Oid::from_str(commit)?, &relative)
     }
 
     /// Полные тексты многих файлов одним вызовом — для графа ссылок. Нет файла — `None`.
