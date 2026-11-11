@@ -1,17 +1,22 @@
 import {
     buildTree,
+    type CommitGroup,
     deleteImpact,
+    describeMove,
+    describeRemove,
     DOC_FIELD_ORDER,
     findTrail,
     FOLDER_NOTE,
+    LinkGraph,
     linkOptions,
-    LinkResolver,
     type MemberOption,
     memberOptions,
     moveTarget,
     parseMarkdown,
     parseYaml,
     planCreate,
+    planLinkRewrite,
+    planMove,
     planRename,
     serializeMarkdown,
     taskFromSelection,
@@ -58,6 +63,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const context = ref('docs');
     /** Что поменяли последней операцией — подписчик (синхронизация) коммитит по бездействию. */
     const onChange = shallowRef<() => void>(() => {});
+    /** Операция из нескольких файлов — подписчик (синхронизация) коммитит её одним коммитом. */
+    const onGroup = shallowRef<(group: CommitGroup) => void>(() => {});
+    /** Полные тексты Markdown — для графа ссылок и их переписи. */
+    const texts = shallowRef<Map<string, string>>(new Map());
+    /** Сколько ссылок переписала последняя операция. */
+    const lastRewrite = ref<{ links: number; files: number } | null>(null);
 
     /** Подключённые разделы из `workspace.yml sections`. */
     const sectionPaths = ref<string[]>([]);
@@ -78,6 +89,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     ): Promise<void> {
         port.value = next;
         entries.value = next ? await next.snapshot() : [];
+        texts.value = next
+            ? await next.readMany(
+                  entries.value.filter((e) => e.path.endsWith('.md')).map((e) => e.path),
+              )
+            : new Map<string, string>();
         await loadSections();
         members.value = memberOptions(next ? await next.read('access.yml') : null);
         if (selected.value && !paths.value.has(selected.value)) selected.value = null;
@@ -87,7 +103,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const members = ref<MemberOption[]>([]);
     /** Подсказки для `[[`: документы и задачи. */
     const links = computed(() => linkOptions(entries.value));
-    const resolver = computed(() => new LinkResolver(paths.value));
+    /** Граф ссылок по полным текстам: обратные ссылки и связанные задачи (панель документа — P-13). */
+    const graph = computed(() => new LinkGraph(texts.value, paths.value));
+    const resolver = computed(() => graph.value.resolver);
     /** Есть ли файл по цели ссылки. */
     const resolve = (target: string): boolean => resolver.value.resolve(target) !== null;
 
@@ -109,6 +127,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     async function save(path: string, text: string): Promise<void> {
         if (!port.value) return;
         await port.value.write(path, text);
+        texts.value = new Map(texts.value).set(path, text);
         if (selected.value === path) openText.value = text;
         await changed();
     }
@@ -210,6 +229,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
      * Переименование: новое имя на диске из названия и новая подпись — `title` документа или
      * `index.md` папки. Ссылки на старое имя перепишет P-12.
      */
+    /**
+     * Перенос или переименование файла или папки (M2): ссылки на всё перенесённое переписываются,
+     * операция — один коммит вместе с переписанными файлами.
+     */
+    async function relocate(from: string, to: string): Promise<void> {
+        if (!port.value) return;
+        const moves = planMove(from, to, paths.value);
+        const rewrite = planLinkRewrite(moves, texts.value, paths.value);
+        if (to !== from) await port.value.move(from, to);
+        for (const [path, text] of rewrite.texts) await port.value.write(path, text);
+        lastRewrite.value = { links: rewrite.links, files: rewrite.texts.size };
+        onGroup.value({
+            paths: [...new Set([...moves.flat(), ...rewrite.texts.keys()])],
+            summary: describeMove(from, to),
+        });
+        const wasSelected = selected.value;
+        await changed();
+        if (wasSelected === from || wasSelected?.startsWith(`${from}/`)) {
+            select(to + wasSelected.slice(from.length));
+        }
+    }
+
+    /**
+     * Переименование: новое имя на диске из названия и новая подпись — `title` документа или
+     * `index.md` папки. Ссылки на старое имя переписываются.
+     */
     async function rename(node: TreeNode, title: string): Promise<string> {
         if (!port.value) throw new Error('Пространство не подключено');
         const clean = title.trim();
@@ -218,21 +263,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             const current = (await port.value.read(notePath)) ?? '';
             const parsed = parseMarkdown(current);
             const file = parsed.success ? parsed.file : { data: {}, body: current, source: null };
-            await port.value.write(
-                notePath,
-                serializeMarkdown(
-                    { ...file, data: { ...file.data, title: clean } },
-                    DOC_FIELD_ORDER,
-                ),
+            const text = serializeMarkdown(
+                { ...file, data: { ...file.data, title: clean } },
+                DOC_FIELD_ORDER,
             );
+            await port.value.write(notePath, text);
+            texts.value = new Map(texts.value).set(notePath, text);
         }
         const to = planRename(node.path, clean, paths.value, node.kind === 'folder');
-        if (to !== node.path) await port.value.move(node.path, to);
-        const wasSelected = selected.value;
-        await changed();
-        if (wasSelected === node.path || wasSelected?.startsWith(`${node.path}/`)) {
-            select(to + wasSelected.slice(node.path.length));
-        }
+        await relocate(node.path, to);
         return to;
     }
 
@@ -242,37 +281,32 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         if (rootOf(folder) !== rootOf(path)) return null;
         const to = moveTarget(path, folder);
         if (to === null || paths.value.has(to)) return null;
-        await port.value.move(path, to);
-        const wasSelected = selected.value;
-        await changed();
-        if (wasSelected === path || wasSelected?.startsWith(`${path}/`)) {
-            select(to + wasSelected.slice(path.length));
-        }
+        await relocate(path, to);
         toggle(folder, true);
         return to;
     }
 
-    /** Что станет битым после удаления — для подтверждения. Читает полные тексты Markdown. */
-    async function impactOf(path: string): Promise<ReturnType<typeof deleteImpact>> {
-        const all = entries.value.map((e) => e.path);
-        const markdown = new Map<string, string>();
-        await Promise.all(
-            all
-                .filter((p) => p.endsWith('.md'))
-                .map(async (p) => markdown.set(p, (await port.value?.read(p)) ?? '')),
-        );
-        return deleteImpact(path, markdown, all);
+    /** Что станет битым после удаления — для подтверждения. */
+    function impactOf(path: string): Promise<ReturnType<typeof deleteImpact>> {
+        return Promise.resolve(deleteImpact(path, texts.value, [...paths.value]));
     }
 
+    /** Удаление файла или папки целиком — один коммит. */
     async function remove(path: string): Promise<void> {
         if (!port.value) return;
+        const removed = [...paths.value].filter((p) => p === path || p.startsWith(`${path}/`));
         await port.value.remove(path);
         if (selected.value === path || selected.value?.startsWith(`${path}/`))
             selected.value = null;
+        onGroup.value({ paths: removed, summary: describeRemove(path) });
         await changed();
     }
 
     return {
+        onGroup,
+        texts,
+        graph,
+        lastRewrite,
         members,
         links,
         resolve,

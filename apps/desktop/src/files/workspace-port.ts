@@ -7,6 +7,8 @@ export interface WorkspacePort {
     readonly name: string;
     snapshot(): Promise<TreeEntry[]>;
     read(path: string): Promise<string | null>;
+    /** Полные тексты многих файлов одним вызовом — для графа ссылок. */
+    readMany(paths: string[]): Promise<Map<string, string>>;
     write(path: string, text: string | null): Promise<void>;
     /** Перенести файл или папку целиком. */
     move(from: string, to: string): Promise<void>;
@@ -28,6 +30,16 @@ export class TauriWorkspace implements WorkspacePort {
 
     read(file: string): Promise<string | null> {
         return invoke('repo_read_work', { path: this.path, file });
+    }
+
+    async readMany(files: string[]): Promise<Map<string, string>> {
+        const texts = await invoke<Record<string, string | null>>('repo_read_many', {
+            path: this.path,
+            files,
+        });
+        return new Map(
+            Object.entries(texts).filter((entry): entry is [string, string] => entry[1] !== null),
+        );
     }
 
     write(file: string, text: string | null): Promise<void> {
@@ -66,6 +78,15 @@ export class MemoryWorkspace implements WorkspacePort {
 
     read(path: string): Promise<string | null> {
         return Promise.resolve(this.files.get(path) ?? null);
+    }
+
+    readMany(paths: string[]): Promise<Map<string, string>> {
+        const texts = new Map<string, string>();
+        for (const path of paths) {
+            const text = this.files.get(path);
+            if (text !== undefined) texts.set(path, text);
+        }
+        return Promise.resolve(texts);
     }
 
     write(path: string, text: string | null): Promise<void> {

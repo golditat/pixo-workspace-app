@@ -691,6 +691,13 @@ fn snapshot_move_and_remove() {
         .is_err());
     assert!(matches!(repo.move_path("../x", "y"), Err(Error::BadPath(_))));
 
+    let many = repo
+        .read_many(&["archive/docs/long.md".into(), "нет.md".into()])
+        .unwrap();
+    assert_eq!(many[0].1.as_deref(), Some(long.as_str()));
+    assert_eq!(many[1], ("нет.md".to_string(), None));
+    assert!(matches!(repo.read_many(&["../x".into()]), Err(Error::BadPath(_))));
+
     repo.remove_path("archive").unwrap();
     repo.remove_path("archive").unwrap();
     repo.remove_path("workspace.yml").unwrap();

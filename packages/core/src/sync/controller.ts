@@ -1,5 +1,6 @@
 import type { FileChoices } from '../merge/file';
 import {
+    type CommitGroup,
     commitPending,
     type FileConflict,
     type GitPort,
@@ -95,6 +96,7 @@ export class SyncController {
     private idleTimer: unknown = null;
     private autoTimer: unknown = null;
     private choices: Record<string, FileChoices> = {};
+    private groups: CommitGroup[] = [];
 
     constructor(options: SyncControllerOptions) {
         this.options = options;
@@ -126,6 +128,21 @@ export class SyncController {
         this.set({ pending: status.changed + status.ahead });
     }
 
+    /**
+     * Операция из нескольких файлов (переименование со ссылками): при ближайшем коммите — одним коммитом.
+     */
+    group(group: CommitGroup): void {
+        this.groups.push(group);
+        this.noteEdit();
+    }
+
+    /** Группы для коммита; список очищается — коммит их забирает. */
+    private takeGroups(): CommitGroup[] {
+        const groups = this.groups;
+        this.groups = [];
+        return groups;
+    }
+
     /** Человек что-то поменял: перезапустить таймер коммита по бездействию. */
     noteEdit(): void {
         if (this.idleTimer !== null) this.clock.clearTimeout(this.idleTimer);
@@ -138,7 +155,7 @@ export class SyncController {
     private async commitIdle(): Promise<void> {
         if (this.running) return;
         try {
-            await commitPending(this.git, this.options.clientVersion);
+            await commitPending(this.git, this.options.clientVersion, this.takeGroups());
             await this.refresh();
         } catch (error) {
             this.set({ phase: 'error', message: errorText(error) });
@@ -181,6 +198,7 @@ export class SyncController {
             const result = await runSync(this.git, {
                 clientVersion: this.options.clientVersion,
                 choices: this.choices,
+                groups: this.takeGroups(),
                 ...(this.options.hooks ? { hooks: this.options.hooks } : {}),
             });
             const status = await this.git.status();

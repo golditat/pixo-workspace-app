@@ -357,6 +357,14 @@ impl Repo {
         Ok(entries)
     }
 
+    /// Полные тексты многих файлов одним вызовом — для графа ссылок. Нет файла — `None`.
+    pub fn read_many(&self, paths: &[String]) -> Result<Vec<(String, Option<String>)>> {
+        paths
+            .iter()
+            .map(|path| Ok((path.clone(), self.read_work(path)?)))
+            .collect()
+    }
+
     /// Перенести файл или папку внутри рабочей копии (переименование, drag-and-drop).
     pub fn move_path(&self, from: &str, to: &str) -> Result<()> {
         let source = self.path().join(checked_path(from)?);

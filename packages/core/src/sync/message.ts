@@ -107,3 +107,21 @@ export function describeChange(change: FileChange): string {
 export function commitMessage(summary: string, clientVersion: string): string {
     return `${summary}\n\n${CLIENT_TRAILER}: desktop/${clientVersion}`;
 }
+
+function shortPath(path: string): string {
+    return path.replace(/^docs\//, '').replace(/\.md$/, '');
+}
+
+/** Первая строка коммита для переименования или переноса: `docs: rename payouts/sbp-spec → payouts/vyplaty`. */
+export function describeMove(from: string, to: string): string {
+    const scope =
+        from.startsWith('docs/') || from === 'docs' ? 'docs' : (from.split('/')[0] ?? 'files');
+    const sameDir = from.slice(0, from.lastIndexOf('/')) === to.slice(0, to.lastIndexOf('/'));
+    return `${scope}: ${sameDir ? 'rename' : 'move'} ${shortPath(from)} → ${shortPath(to)}`;
+}
+
+/** Первая строка коммита для удаления файла или папки целиком. */
+export function describeRemove(path: string): string {
+    const scope = path.startsWith('docs/') ? 'docs' : (path.split('/')[0] ?? 'files');
+    return `${scope}: delete ${shortPath(path)}`;
+}

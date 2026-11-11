@@ -1,4 +1,5 @@
 import {
+    type CommitGroup,
     type FileChoices,
     type GitPort,
     SyncController,
@@ -95,6 +96,11 @@ export const useSyncStore = defineStore('sync', () => {
         await controller.value?.refresh();
     }
 
+    /** Операция из нескольких файлов — одним коммитом при ближайшем коммите. */
+    function group(value: CommitGroup): void {
+        controller.value?.group(value);
+    }
+
     function noteEdit(): void {
         controller.value?.noteEdit();
     }
@@ -118,6 +124,7 @@ export const useSyncStore = defineStore('sync', () => {
         resolve,
         refresh,
         noteEdit,
+        group,
         setAutoSync,
     };
 });

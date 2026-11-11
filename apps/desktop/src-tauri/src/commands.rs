@@ -255,3 +255,11 @@ pub async fn repo_move(path: PathBuf, from: String, to: String) -> Result<()> {
 pub async fn repo_remove(path: PathBuf, file: String) -> Result<()> {
     blocking(move || Repo::open(&path)?.remove_path(&file)).await
 }
+
+#[tauri::command]
+pub async fn repo_read_many(
+    path: PathBuf,
+    files: Vec<String>,
+) -> Result<std::collections::HashMap<String, Option<String>>> {
+    blocking(move || Ok(Repo::open(&path)?.read_many(&files)?.into_iter().collect())).await
+}

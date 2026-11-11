@@ -126,3 +126,23 @@ test('«Создать артефакт» пока сообщает, что по
     await page.getByRole('listbox').getByText('Создать артефакт').click();
     await expect(page.getByText('Артефакты появятся вместе с песочницей')).toBeVisible();
 });
+
+test('переименование документа переписывает ссылки на него', async ({ page }) => {
+    await open(page, 'Выплаты', 'СБП — спецификация');
+    await tree(page).getByText('СБП — спецификация').click();
+    await tree(page).getByText('СБП — спецификация').press('F2');
+    const dialog = page.getByRole('dialog', { name: 'Переименовать документ' });
+    await dialog.getByLabel('Название').fill('Выплаты по СБП');
+    await dialog.getByRole('button', { name: 'Переименовать' }).click();
+    await expect(page.getByText(/Ссылки обновлены: \d+ в \d+ файл/)).toBeVisible();
+
+    await open(page, 'Расчёт комиссии');
+    const link = page.locator('.cm-wikilink').filter({ hasText: 'vyplaty-po-sbp' }).first();
+    await expect(link).not.toHaveClass(/cm-wikilink--broken/);
+    await link.click();
+    await expect(page.getByRole('navigation', { name: 'Путь к документу' })).toHaveText(
+        /Выплаты по СБП/,
+    );
+    expect(await read(page, 'docs/payouts/commission.md')).toContain('[[vyplaty-po-sbp]]');
+    expect(await read(page, 'tasks/TASK-0142.md')).toContain('[[vyplaty-po-sbp]]');
+});

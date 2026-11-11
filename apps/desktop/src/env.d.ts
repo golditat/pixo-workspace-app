@@ -9,4 +9,3 @@ declare module '*.vue' {
 
 /** Версия приложения из package.json — для трейлера коммитов `Workspace-Client: desktop/<версия>`. */
 declare const __APP_VERSION__: string;
-
