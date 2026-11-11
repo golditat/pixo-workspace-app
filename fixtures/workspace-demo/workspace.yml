@@ -1,0 +1,30 @@
+version: 1
+name: Pixo
+task_prefix: TASK
+statuses:            # порядок = порядок колонок доски
+  - { id: backlog,     label: Бэклог,   tone: neutral }
+  - { id: todo,        label: К работе,  tone: primary }
+  - { id: in-progress, label: В работе,  tone: success }
+  - { id: in-review,   label: На ревью,  tone: violet }
+  - { id: done,        label: Готово,    tone: neutral, final: true }
+transitions:         # разрешённые переходы; нет ключа = любые
+  done: [in-progress]
+types: [feature, bug, chore]   # фича, баг, техдолг
+prioritization:
+  framework: rice
+  fields:
+    reach:      { label: Охват, min: 0 }
+    impact:     { label: Влияние, enum: [0.25, 0.5, 1, 2, 3] }
+    confidence: { label: Уверенность, enum: [0.5, 0.8, 1] }
+    effort:     { label: Усилия, min: 0.5 }
+sprints:
+  length_days: 14
+  capacity_sp: 20
+ai:
+  monthly_limit_rub: 10000      # [ЛИМИТ] — согласовать
+  model: claude-sonnet-5-5
+  embeddings: local
+integrations:
+  git_host: gitlab
+  code_repos: [pixo/pixo-backend, pixo/pixo-frontend]
+  messenger: { kind: telegram, chat: "[ID ЧАТА]" }

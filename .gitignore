@@ -15,3 +15,6 @@ apps/desktop/src-tauri/gen
 .env*.local
 playwright-report
 test-results
+
+# Большое пространство из fixtures/generate-large.ts
+fixtures/.generated/

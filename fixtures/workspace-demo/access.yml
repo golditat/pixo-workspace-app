@@ -1,0 +1,16 @@
+members:
+  margarita-p:    { role: admin }
+  ivan-petrov:    { role: lead }
+  maria-smirnova: { role: developer }
+  alexey-k:       { role: developer }
+roles:
+  developer:
+    tasks:
+      create: true
+      fields: [title, body, type, status, estimate, tags, blocked_by, related, parent, due]
+      assignee: self
+    paths:
+      write: ["docs/**", "tasks/**", "comments/**"]
+      deny:  ["docs/adr/**"]
+  observer:
+    paths: { write: ["comments/**"] }

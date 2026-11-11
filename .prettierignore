@@ -13,3 +13,6 @@ test-results
 packages/core/schema/
 # Фикстуры round-trip — байт-в-байт как есть.
 packages/core/tests/fixtures/
+
+# Демо-репозиторий данных — файлы как есть, их сверяют байт-в-байт.
+fixtures/workspace-demo/

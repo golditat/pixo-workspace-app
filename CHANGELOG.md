@@ -6,6 +6,11 @@
 
 ### Added
 
+- P-05: `fixtures/workspace-demo` — демо-репозиторий данных по макетам (доска и бэклог спринта
+  2026-S22, «СБП — спецификация», калькулятор выплаты, 4 агента, участники и роли).
+- P-05: пакет `@pixo/fixtures` — `checkWorkspace` (схемы, round-trip, ссылки между файлами, циклы
+  блокеров), `createDemoRepo` (рабочая копия + bare-origin), `generateLargeWorkspace` и
+  `pnpm fixtures:large` — 10 000 файлов за ~1 с, одно зерно — одинаковые файлы.
 - P-04: парсеры и сериализаторы в `@pixo/core` (`src/format`): Markdown с frontmatter, YAML-конфиги,
   артефакты; `parseDataFile` / `serializeDataFile` по пути файла.
 - P-04: файл без изменений пишется байт-в-байт (BOM, CRLF, порядок полей, кавычки); правка тела не

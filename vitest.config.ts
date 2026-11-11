@@ -8,14 +8,14 @@ export default defineConfig({
                 test: {
                     name: 'packages',
                     environment: 'node',
-                    include: ['packages/*/tests/**/*.test.ts'],
+                    include: ['packages/*/tests/**/*.test.ts', 'fixtures/tests/**/*.test.ts'],
                 },
             },
             'apps/desktop/vite.config.ts',
         ],
         coverage: {
             provider: 'v8',
-            include: ['packages/*/src/**/*.ts'],
+            include: ['packages/*/src/**/*.ts', 'fixtures/src/**/*.ts'],
             reporter: ['text', 'html', 'lcov'],
             thresholds: {
                 lines: 80,

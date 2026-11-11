@@ -54,9 +54,12 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 - **P-02** — PR #2 (`feat/P-02-design-system`, база — P-01), CI зелёный, ждёт мёрджа.
 - **P-03** — PR #3 (`feat/P-03-schemas`, база — P-02). Всё зелёное, кроме Tauri build на macOS: задача
   дважды отменялась через 15 минут без единого шага — раннер не выдаётся (вероятно, минуты Actions).
-- **P-04** — PR (`feat/P-04-parsers`, база — P-03). Стек: после мёрджей — rebase на main.
+- **P-04** — PR #4 (`feat/P-04-parsers`, база — P-03).
+- **P-05** — PR (`feat/P-05-workspace-demo`, база — P-04). Стек: после мёрджей — rebase на main.
+- Tauri build на macOS в #3 и #4 отменяется через 15 минут без шагов — раннер не выдаётся.
 - После `pnpm add` пакета, который vite берёт как необязательный peer (`yaml`, `tsx`), node_modules
-  остаются со старыми ссылками и падает typecheck desktop — помогает `pnpm install --force`.
+  остаются со старыми ссылками и падает typecheck desktop — помогает `pnpm install --force`. Сам `tsx`
+  ни при чём: он в корне и запускает `fixtures/generate-large.ts`.
 
 Решения P-01:
 
@@ -86,7 +89,7 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
 - Frontmatter (задача, документ, комментарий, спринт, artifact-meta) пропускает неизвестные поля;
   YAML-конфиги строгие, опечатка = ошибка. `version` = `FORMAT_VERSION`.
 - Даты в схемах — строки ISO (парсер P-04 не должен превращать их в Date). Необязательные поля без `null`.
-- JSON Schema — снапшоты Vitest (`toMatchFileSnapshot`), без tsx: tsx ломает дедупликацию vite в lockfile.
+- JSON Schema — снапшоты Vitest (`toMatchFileSnapshot`).
   Межпольные проверки (повторы, start ≤ end) есть только в Zod.
 
 Решения P-04 (согласованы с пользователем):
@@ -100,3 +103,17 @@ ESLint 9 (flat, typescript-eslint) · stylelint 16 · Zod 4 · Prettier (как 
   переписывается целиком. Страховка: результат не совпал с данными — файл пишется канонически.
 - Фикстуры round-trip — свои в core (`.gitattributes`: `-text`, исключены из prettier); в P-05 тот же
   round-trip прогнать по `fixtures/workspace-demo`.
+
+Решения P-05 (согласованы с пользователем):
+
+- `workspace-demo` — по макетам «Pixo Workspace — макеты» (все 8 экранов); счётчики вроде «184 задачи»
+  не воспроизводятся. Папки латиницей как в ТЗ (`docs/payouts`, `docs/adr`); русские подписи папок в
+  дереве — открытый вопрос к P-10 (вероятно, отдельная задача на формат). В дереве у документа — `title`
+  («СБП — спецификация»), на странице — `#` из тела («Выплаты исполнителям через СБП»).
+- Раздела finance в демо нет, только `finance/**` в `.aiignore`. `git_host: gitlab`.
+- Участники как на экране доступа: margarita-p (admin), ivan-petrov (lead), maria-smirnova и alexey-k
+  (developer); Ольга ждёт PR, у dmitry-ops нет роли — их в access.yml нет. Агент сводок выключен.
+- Имя файла комментария агента: `<время>-agent-<имя>.md` (двоеточие недопустимо в именах на Windows),
+  в frontmatter — `author: agent:<имя>`.
+- Демо — обычная папка; git-репозиторий собирает `createDemoRepo()` во временном каталоге.
+  Результат генератора не коммитится (`fixtures/.generated/`).

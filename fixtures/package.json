@@ -1,0 +1,17 @@
+{
+    "name": "@pixo/fixtures",
+    "description": "Тестовый репозиторий данных workspace-demo и генератор большого пространства",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "typecheck": "tsc --noEmit -p tsconfig.json",
+        "large": "tsx generate-large.ts"
+    },
+    "dependencies": {
+        "@pixo/core": "workspace:*"
+    }
+}
