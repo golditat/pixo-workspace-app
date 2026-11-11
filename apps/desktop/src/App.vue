@@ -14,6 +14,7 @@ import {
 import { ChevronLeft, FileText } from 'lucide-vue-next';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 
+import AgentConfigView from './agent/AgentConfigView.vue';
 import ProposalsView from './agent/ProposalsView.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
@@ -30,7 +31,7 @@ import ImportWizard from './import/ImportWizard.vue';
 import AppHeader from './layout/AppHeader.vue';
 import AppRail from './layout/AppRail.vue';
 import AppShell from './layout/AppShell.vue';
-import type { SectionId } from './layout/sections';
+import type { SectionId, SettingsTab } from './layout/sections';
 import TaskList from './list/TaskList.vue';
 import NotificationsMenu from './notify/NotificationsMenu.vue';
 import SearchBox from './search/SearchBox.vue';
@@ -40,6 +41,7 @@ import NewSprintDialog from './sprints/NewSprintDialog.vue';
 import SprintView from './sprints/SprintView.vue';
 import { useAccessStore } from './stores/access';
 import { useAgentStore } from './stores/agent';
+import { useAgentConfigStore } from './stores/agent-config';
 import { useAskStore } from './stores/ask';
 import { useBacklogStore } from './stores/backlog';
 import { useBoardStore } from './stores/board';
@@ -64,6 +66,21 @@ const sync = useSyncStore();
 const workspace = useWorkspaceStore();
 const task = useTaskStore();
 const launch = useLaunchStore();
+
+// Настройки пространства (M10): «Участники и доступ» (P-22), «Агенты» (P-36).
+const settingsTab = ref<SettingsTab>('access');
+const agentConfig = useAgentConfigStore();
+watch(settingsTab, (tab) => {
+    if (tab === 'agents' && agentConfig.form === null && !agentConfig.loadError)
+        void agentConfig.select();
+});
+
+async function saveAgent(): Promise<void> {
+    const error = await agentConfig.save();
+    if (error) sync.notify(error);
+    else if (agentConfig.saved)
+        sync.notify(`MR !${agentConfig.saved.number} открыт: агент — на утверждении`);
+}
 
 /** Итог запуска агента — уведомлением; предложения ждут в разделе «Агенты» (P-35). */
 function reportLaunch(label: string, outcome: LaunchOutcome): void {
@@ -326,7 +343,8 @@ onMounted(async () => {
 });
 
 const breadcrumbs = computed(() => {
-    if (section.value === 'settings') return ['Настройки', 'Участники и доступ'];
+    if (section.value === 'settings')
+        return ['Настройки', settingsTab.value === 'agents' ? 'Агенты' : 'Участники и доступ'];
     if (section.value === 'backlog' && !boardTask.value) return ['Бэклог'];
     if (section.value === 'board' && !boardTask.value) {
         const sprint = board.board.sprint;
@@ -454,7 +472,7 @@ const syncTone = computed<SyncTone>(() => {
             v-if="workspace.port && section === 'settings'"
             #sidebar
         >
-            <SettingsNav />
+            <SettingsNav v-model:active="settingsTab" />
         </template>
         <template
             v-else-if="workspace.port && section === 'docs'"
@@ -565,8 +583,31 @@ const syncTone = computed<SyncTone>(() => {
                 {{ notice }}
             </PxBanner>
         </div>
+        <AgentConfigView
+            v-if="workspace.port && section === 'settings' && settingsTab === 'agents'"
+            v-model:form="agentConfig.form"
+            :list="agentConfig.list"
+            :selected="agentConfig.selected"
+            :original-yaml="agentConfig.originalYaml"
+            :yaml="agentConfig.yaml"
+            :problems="agentConfig.problems"
+            :dirty="agentConfig.dirty"
+            :is-new="agentConfig.isNew"
+            :can-propose="agentConfig.canPropose"
+            :members="workspace.members"
+            :load-error="agentConfig.loadError"
+            :saving="agentConfig.saving"
+            :saved="agentConfig.saved"
+            :trial-running="agentConfig.trialRunning"
+            :trial-result="agentConfig.trialResult"
+            :trial-error="agentConfig.trialError"
+            @select="agentConfig.select"
+            @create="agentConfig.create"
+            @trial="agentConfig.trial"
+            @save="saveAgent"
+        />
         <AccessView
-            v-if="workspace.port && section === 'settings'"
+            v-else-if="workspace.port && section === 'settings'"
             :rows="access.rows"
             :matrix="access.matrix"
             :checks="access.overview?.checks ?? null"

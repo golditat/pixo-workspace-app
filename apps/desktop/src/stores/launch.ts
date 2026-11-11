@@ -96,35 +96,48 @@ export const useLaunchStore = defineStore('launch', () => {
         );
     }
 
-    /** Запустить агента; результат — в очередь. */
-    async function start(agent: WorkspaceAgent, target: LaunchTarget): Promise<LaunchOutcome> {
+    /**
+     * Запуск без очереди: черновик агента и журнал. `trial` — пробный запуск с экрана настройки
+     * (P-36): конфиг и инструкция — из несохранённой формы.
+     */
+    async function execute(
+        agent: WorkspaceAgent,
+        target: LaunchTarget,
+        trial: { config: string; instructions: string } | null,
+    ): Promise<LaunchOutcome & { empty: boolean }> {
         if (running.value)
-            return { error: 'Агент уже работает — дождитесь результата', record: null };
+            return {
+                error: 'Агент уже работает — дождитесь результата',
+                record: null,
+                empty: false,
+            };
         running.value = agent;
         const agents = useAgentStore();
         let kind: AgentKind | null = null;
+        const fail = (error: string) => ({ error, record: null, empty: false });
         try {
             if (!agents.detected) await agents.detect();
             kind = agents.kind;
             if (!kind)
-                return {
-                    error: 'Не найден локальный агент: установите Claude Code или Codex CLI и перезапустите приложение',
-                    record: null,
-                };
+                return fail(
+                    'Не найден локальный агент: установите Claude Code или Codex CLI и перезапустите приложение',
+                );
             const port = workspace.port;
-            if (!port) return { error: 'Пространство не подключено', record: null };
+            if (!port) return fail('Пространство не подключено');
             const read = async (path: string) => [path, await port.read(path)] as const;
             const configs = await Promise.all(
                 [...CONFIG_FILES, `agents/${agent.name}.yml`].map(read),
             );
             const files = new Map(workspace.texts);
             for (const [path, text] of configs) if (text !== null) files.set(path, text);
+            if (trial) files.set(`agents/${agent.name}.yml`, trial.config);
             const prompt = launchPrompt({
                 agent,
                 claudeMd: files.get('CLAUDE.md') ?? null,
-                instructions:
-                    workspace.texts.get(agent.config.instructions) ??
-                    (await port.read(agent.config.instructions)),
+                instructions: trial
+                    ? trial.instructions
+                    : (workspace.texts.get(agent.config.instructions) ??
+                      (await port.read(agent.config.instructions))),
                 target,
             });
             const result = await launcher.value.launch(kind, {
@@ -133,6 +146,7 @@ export const useLaunchStore = defineStore('launch', () => {
                 login: currentIdentity().login,
                 prompt,
                 files,
+                ...(trial ? { config: trial.config } : {}),
             });
             const changes: ProposalChange[] = [];
             for (const [path, after] of [...result.files].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -146,8 +160,8 @@ export const useLaunchStore = defineStore('launch', () => {
                 });
             }
             const denied: ProposalEntry[] = result.journal.filter((e) => e.decision === 'deny');
-            if (changes.length === 0 && denied.length === 0) return { error: null, record: null };
             const now = Date.now();
+            const empty = changes.length === 0 && denied.length === 0;
             const record: ProposalRecord = {
                 id: ulid(now),
                 agent: agent.name,
@@ -161,17 +175,33 @@ export const useLaunchStore = defineStore('launch', () => {
                 status: changes.length === 0 ? 'rejected' : 'pending',
                 ...(changes.length === 0 ? { decided: iso(now) } : {}),
             };
-            proposals.value = pruneProposals([record, ...proposals.value], now);
-            return { error: null, record };
+            return { error: null, record, empty };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            return {
-                error: kind ? `${agent.label} (${AGENT_LABELS[kind]}): ${message}` : message,
-                record: null,
-            };
+            return fail(kind ? `${agent.label} (${AGENT_LABELS[kind]}): ${message}` : message);
         } finally {
             running.value = null;
         }
+    }
+
+    /** Запустить агента; результат — в очередь. */
+    async function start(agent: WorkspaceAgent, target: LaunchTarget): Promise<LaunchOutcome> {
+        const outcome = await execute(agent, target, null);
+        if (outcome.error || !outcome.record || outcome.empty)
+            return { error: outcome.error, record: null };
+        proposals.value = pruneProposals([outcome.record, ...proposals.value], Date.now());
+        return { error: null, record: outcome.record };
+    }
+
+    /** Пробный запуск (P-36): результат только показывается — ни очереди, ни записи. */
+    async function trial(
+        agent: WorkspaceAgent,
+        target: LaunchTarget,
+        config: string,
+        instructions: string,
+    ): Promise<LaunchOutcome> {
+        const outcome = await execute(agent, target, { config, instructions });
+        return { error: outcome.error, record: outcome.record };
     }
 
     /**
@@ -253,6 +283,7 @@ export const useLaunchStore = defineStore('launch', () => {
         forTask,
         forWorkspace,
         start,
+        trial,
         accept,
         reject,
         restore,

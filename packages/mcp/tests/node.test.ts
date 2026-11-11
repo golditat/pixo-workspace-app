@@ -60,6 +60,7 @@ describe('диск', () => {
             actor: { kind: 'agent', name: 'triage' },
             journal: '/w/../.pixo-run/journal.jsonl',
             draft: null,
+            config: null,
         });
         expect(
             parseArgs(['--root', '/w', '--as', 'ivan-petrov', '--journal', '/j.jsonl']).actor,
@@ -129,5 +130,41 @@ describe('workspace-mcp одним файлом по stdio', () => {
         expect(readFileSync(join(root, 'tasks/TASK-0147.md'), 'utf8')).toContain('tags: [акты]');
         expect(readFileSync(journal, 'utf8')).toContain('"why":"Про акты."');
         await client.close();
+
+        // Пробный запуск (P-36): конфиг из файла вместо agents/<имя>.yml, записи — в черновик.
+        const run = mkdtempSync(join(tmpdir(), 'pixo-trial-'));
+        const config = join(run, 'agent.yml');
+        writeFileSync(
+            config,
+            'name: Проба\ninstructions: agents/triage.md\ntriggers: [{ manual: true }]\naccess: { read: ["tasks/**"], write: ["tasks/**"] }\ntools: [read_task, update_task]\npolicy: { task.update.status: auto, "*": deny }\n',
+        );
+        const trial = new Client({ name: 'тест', version: '1.0.0' });
+        await trial.connect(
+            new StdioClientTransport({
+                command: process.execPath,
+                args: [
+                    file,
+                    ...['--root', root, '--agent', 'triage', '--as', 'margarita-p'],
+                    ...['--draft', join(run, 'draft'), '--config', config],
+                    ...['--journal', join(run, 'journal.jsonl')],
+                ],
+                stderr: 'pipe',
+            }),
+        );
+        expect((await trial.listTools()).tools.map((t) => t.name).sort()).toEqual([
+            'read_task',
+            'update_task',
+        ]);
+        const moved = (await trial.callTool({
+            name: 'update_task',
+            arguments: { id: 'TASK-0147', fields: { status: 'in-progress' }, why: 'Проба.' },
+        })) as { isError?: boolean };
+        expect(moved.isError).toBeFalsy();
+        expect(readFileSync(join(run, 'draft/tasks/TASK-0147.md'), 'utf8')).toContain(
+            'status: in-progress',
+        );
+        expect(readFileSync(join(root, 'tasks/TASK-0147.md'), 'utf8')).toContain('status: todo');
+        expect(readFileSync(join(root, 'agents/triage.yml'), 'utf8')).not.toContain('Проба');
+        await trial.close();
     }, 60_000);
 });

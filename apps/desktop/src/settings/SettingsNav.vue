@@ -1,6 +1,12 @@
 <script setup lang="ts">
-// Разделы настроек пространства (M10). Готов экран «Участники и доступ»; остальные — следующими
-// задачами плана, пока неактивны.
+// Разделы настроек пространства (M10). Готовы «Участники и доступ» (P-22) и «Агенты» (P-36);
+// остальные — следующими задачами плана, пока неактивны.
+import type { SettingsTab } from '../layout/sections';
+
+const READY: readonly string[] = ['access', 'agents'];
+
+const active = defineModel<SettingsTab>('active', { required: true });
+
 const ITEMS = [
     { id: 'general', label: 'Общее' },
     { id: 'statuses', label: 'Статусы и типы' },
@@ -22,10 +28,11 @@ const ITEMS = [
             :key="item.id"
             type="button"
             class="settings-nav__item"
-            :class="{ 'settings-nav__item--active': item.id === 'access' }"
-            :aria-current="item.id === 'access' ? 'page' : undefined"
-            :disabled="item.id !== 'access'"
-            :title="item.id === 'access' ? undefined : 'Появится в следующих версиях'"
+            :class="{ 'settings-nav__item--active': item.id === active }"
+            :aria-current="item.id === active ? 'page' : undefined"
+            :disabled="!READY.includes(item.id)"
+            :title="READY.includes(item.id) ? undefined : 'Появится в следующих версиях'"
+            @click="active = item.id as SettingsTab"
         >
             {{ item.label }}
         </button>

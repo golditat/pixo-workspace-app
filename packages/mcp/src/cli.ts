@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import type { Actor } from './context';
-import type { WorkspaceFs } from './fs';
+import { MemoryFs, type WorkspaceFs } from './fs';
 import { FileJournal, NodeFs } from './node';
 import { OverlayFs } from './overlay';
 import { createWorkspaceServer } from './server';
@@ -17,6 +17,8 @@ import { createWorkspaceServer } from './server';
  *   pixo-workspace-mcp --root <папка> --agent <имя> --as <логин> --draft <папка>
  *       — агент, запущенный человеком из приложения: права — более строгое из двух, записи —
  *         в черновик (рабочая копия не меняется).
+ *   … --config <файл> — конфиг агента вместо `agents/<имя>.yml` (пробный запуск с экрана настройки,
+ *       P-36: правила — из несохранённой формы).
  * Журнал по умолчанию — `<папка>/../.pixo-run/journal.jsonl` (вне рабочей копии).
  */
 export function parseArgs(argv: readonly string[]): {
@@ -24,6 +26,7 @@ export function parseArgs(argv: readonly string[]): {
     actor: Actor;
     journal: string;
     draft: string | null;
+    config: string | null;
 } {
     const value = (flag: string) => {
         const i = argv.indexOf(flag);
@@ -41,6 +44,7 @@ export function parseArgs(argv: readonly string[]): {
         actor,
         journal: value('--journal') ?? `${root}/../.pixo-run/journal.jsonl`,
         draft: value('--draft') ?? null,
+        config: value('--config') ?? null,
     };
 }
 
@@ -48,9 +52,14 @@ async function main(): Promise<void> {
     const args = parseArgs(process.argv.slice(2));
     const work = new NodeFs(args.root);
     let fs: WorkspaceFs = work;
+    if (args.config && args.actor.kind === 'agent') {
+        // Конфиг пробного запуска виден только этому запуску, на диск не пишется.
+        const name = `agents/${args.actor.name}.yml`;
+        fs = new OverlayFs(work, new MemoryFs({ [name]: readFileSync(args.config, 'utf8') }));
+    }
     if (args.draft) {
         mkdirSync(args.draft, { recursive: true });
-        fs = new OverlayFs(work, new NodeFs(args.draft));
+        fs = new OverlayFs(fs, new NodeFs(args.draft));
     }
     const { server } = createWorkspaceServer({
         fs,
