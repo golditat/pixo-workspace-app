@@ -84,6 +84,25 @@ fn clone_gives_clean_copy_of_main() {
     assert_eq!(read(&repo, "tasks/TASK-0142.md"), TASK);
 }
 
+/// Повторное подключение пространства в ту же папку: origin уже существует — клон должен
+/// пройти, а не падать с «remote 'origin' already exists».
+#[test]
+fn clone_into_same_folder_reconnects() {
+    let world = World::new();
+    let folder = world.root.join("a");
+    Repo::clone(&world.url, &folder, None).unwrap();
+    let again = Repo::clone(&world.url, &folder, None).unwrap();
+    assert_eq!(
+        again.status().unwrap(),
+        Status {
+            changed: 0,
+            ahead: 0,
+            behind: 0
+        }
+    );
+    assert_eq!(read(&again, "tasks/TASK-0142.md"), TASK);
+}
+
 #[test]
 fn commit_all_tracks_new_changed_and_deleted_files() {
     let world = World::new();
