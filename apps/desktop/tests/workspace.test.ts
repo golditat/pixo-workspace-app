@@ -513,7 +513,7 @@ describe('диалоги операций', () => {
         await flushPromises();
         button(/^Создать$/)?.click();
         expect(wrapper.emitted('submit')?.[0]).toEqual([
-            { title: 'Лимиты', template: 'templates/spec.md', folder: false },
+            { title: 'Лимиты', template: 'templates/spec.md', folder: false, form: null },
         ]);
 
         button(/^Пустой$/)?.click();
@@ -522,7 +522,7 @@ describe('диалоги операций', () => {
         expect(document.body.textContent).toContain('Название папки');
         button(/^Создать$/)?.click();
         expect(wrapper.emitted('submit')?.[1]).toEqual([
-            { title: 'Лимиты', template: null, folder: true },
+            { title: 'Лимиты', template: null, folder: true, form: null },
         ]);
         button(/^Отмена$/)?.click();
         expect(wrapper.emitted('close')).toHaveLength(1);
@@ -536,7 +536,7 @@ describe('диалоги операций', () => {
         expect(document.body.querySelector<HTMLInputElement>('input')?.value).toBe('Документ');
         button(/^Переименовать$/)?.click();
         expect(wrapper.emitted('submit')?.[0]).toEqual([
-            { title: 'Документ', template: null, folder: false },
+            { title: 'Документ', template: null, folder: false, form: null },
         ]);
 
         await wrapper.setProps({

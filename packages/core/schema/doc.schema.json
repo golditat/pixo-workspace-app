@@ -15,7 +15,9 @@
                 "adr",
                 "runbook",
                 "note",
-                "postmortem"
+                "postmortem",
+                "report",
+                "minutes"
             ]
         },
         "owner": {
