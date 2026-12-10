@@ -16,6 +16,7 @@ import {
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 
 import { linkSource, memberSource, slashSource } from './completion';
+import { tableCursorEvent, tableEditEvent } from './live-preview';
 import {
     type ArtifactMount,
     artifactMount,
@@ -149,6 +150,30 @@ onMounted(() => {
     // Пустая транзакция: оформление блоков досчитается по уже готовому синтаксическому дереву.
     view.dispatch({});
     applyReveal();
+    // Табличный редактор (E-04): виджет посчитал новые строки — применяем замену как правку.
+    host.value.addEventListener(tableCursorEvent, (event) => {
+        const detail = (event as CustomEvent<{ from: number; to: number; side: string }>).detail;
+        if (!view) return;
+        view.focus();
+        const anchor = detail.side === 'before' ? Math.max(detail.from - 1, 0) : detail.to;
+        view.dispatch({ selection: { anchor }, userEvent: 'select.table' });
+    });
+    host.value.addEventListener(tableEditEvent, (event) => {
+        const detail = (event as CustomEvent<{ from: number; to: number; lines: string[] }>).detail;
+        const current = view?.state;
+        if (!view || !current) return;
+        // Переводы строк таблицы — как в файле: смешанный EOL ломает разбор таблицы.
+        const eol = view.state.sliceDoc(detail.from, detail.to).includes('\r\n') ? '\r\n' : '\n';
+        const insert = detail.lines.join(eol);
+        view.dispatch({
+            changes: { from: detail.from, to: detail.to, insert },
+            // Курсор — за таблицей: виджет виден, а не сырой источник под курсором.
+            selection: {
+                anchor: Math.min(detail.from + insert.length + 1, view.state.doc.length),
+            },
+            userEvent: 'input.table',
+        });
+    });
 });
 
 let revealed = 0;
