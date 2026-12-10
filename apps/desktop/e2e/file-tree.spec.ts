@@ -88,6 +88,30 @@ test('создать документ из шаблона в открытой п
     );
 });
 
+test('создать документ из формы шаблона (E-03): протокол встречи', async ({ page }) => {
+    await tree(page).getByText('Выплаты', { exact: true }).click();
+    await page.getByRole('button', { name: 'Создать документ' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Создать' });
+    await dialog.getByRole('button', { name: 'Протокол встречи' }).click();
+    await expect(dialog.getByText('Участники, решения и договорённости — с датой.')).toBeVisible();
+    await dialog.getByLabel('Название').fill('Синк по выплатам 10 декабря');
+    await dialog.getByLabel('Тема').fill('синк по выплатам');
+    await dialog.getByLabel('Участники').fill('- Мария Смирнова\nИван Петров');
+    await dialog.getByRole('button', { name: 'Создать' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(item(page, 'Синк по выплатам 10 декабря')).toHaveAttribute(
+        'aria-selected',
+        'true',
+    );
+    const text = await page.evaluate(() =>
+        window.__pixoWorkspace?.read('docs/payouts/sink-po-vyplatam-10-dekabrya.md'),
+    );
+    expect(text).toContain('type: minutes');
+    expect(text).toContain('created: 2026-12-10');
+    expect(text).toContain('- Мария Смирнова\n- Иван Петров');
+    expect(text).toContain('## Решили');
+});
+
 test('создать папку', async ({ page }) => {
     await page.getByRole('button', { name: 'Создать документ' }).click();
     const dialog = page.getByRole('dialog', { name: 'Создать' });

@@ -444,13 +444,22 @@ async function submitFile(value: {
     title: string;
     template: string | null;
     folder: boolean;
+    form: { id: string; values: Record<string, string> } | null;
 }): Promise<void> {
     const dialog = fileDialog.value;
     fileDialog.value = null;
     if (!dialog) return;
     if (dialog.kind === 'create' || dialog.kind === 'folder') {
         if (value.folder) await workspace.createFolder(dialog.folder, value.title);
-        else await workspace.create(dialog.folder, value.title, value.template);
+        else if (value.form) {
+            const error = await workspace.createFromTemplate(
+                dialog.folder,
+                value.title,
+                value.form.id,
+                value.form.values,
+            );
+            if (error) sync.notify(error);
+        } else await workspace.create(dialog.folder, value.title, value.template);
     }
     if (dialog.kind === 'rename') await workspace.rename(dialog.node, value.title);
     if (dialog.kind === 'delete') await workspace.remove(dialog.node.path);

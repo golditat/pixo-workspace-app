@@ -2,7 +2,15 @@ import { z } from 'zod';
 
 import { loginSchema, tagSchema } from './primitives';
 
-export const DOC_TYPES = ['spec', 'adr', 'runbook', 'note', 'postmortem'] as const;
+export const DOC_TYPES = [
+    'spec',
+    'adr',
+    'runbook',
+    'note',
+    'postmortem',
+    'report',
+    'minutes',
+] as const;
 export const DOC_STATUSES = ['draft', 'active', 'deprecated'] as const;
 
 /** Порядок полей frontmatter при записи — как в ТЗ. */

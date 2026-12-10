@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DOC_TEMPLATES, type DocTemplate } from '@pixo/core';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { PxButton, PxChip, PxInput, PxModal, PxSegmented } from '../ui';
@@ -10,13 +11,24 @@ const { dialog, templates = [] } = defineProps<{
     templates?: string[];
 }>();
 
+export interface CreateValue {
+    title: string;
+    template: string | null;
+    folder: boolean;
+    /** Форма-шаблон (E-03): id и значения полей. */
+    form: { id: string; values: Record<string, string> } | null;
+}
+
 const emit = defineEmits<{
     close: [];
-    submit: [value: { title: string; template: string | null; folder: boolean }];
+    submit: [value: CreateValue];
 }>();
 
 const title = ref('');
 const template = ref<string | null>(null);
+/** Выбранный встроенный шаблон с формой; репозиторные templates/*.md — строка выше. */
+const form = ref<DocTemplate | null>(null);
+const values = ref<Record<string, string>>({});
 // В диалоге создания: документ или папка (кнопка «+» одна, как на макете).
 const what = ref<'doc' | 'folder'>('doc');
 const input = useTemplateRef<InstanceType<typeof PxInput>>('input');
@@ -33,6 +45,8 @@ watch(
     async (next) => {
         title.value = next?.kind === 'rename' ? next.node.label : '';
         template.value = null;
+        form.value = null;
+        values.value = {};
         what.value = next?.kind === 'folder' ? 'folder' : 'doc';
         await nextTick();
         input.value?.focus();
@@ -55,6 +69,8 @@ const heading = computed(() => {
 
 const canSubmit = computed(() => dialog?.kind === 'delete' || title.value.trim() !== '');
 
+const formFields = computed(() => form.value?.fields ?? []);
+
 function templateName(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1, -3);
 }
@@ -70,10 +86,12 @@ function plural(n: number, one: string, few: string, many: string): string {
 function submit(): void {
     if (!canSubmit.value) return;
     const creating = dialog?.kind === 'create' || dialog?.kind === 'folder';
+    const doc = creating && what.value === 'doc';
     emit('submit', {
         title: title.value.trim(),
-        template: creating && what.value === 'doc' ? template.value : null,
+        template: doc ? template.value : null,
         folder: creating && what.value === 'folder',
+        form: doc && form.value ? { id: form.value.id, values: { ...values.value } } : null,
     });
 }
 </script>
@@ -116,7 +134,7 @@ function submit(): void {
                 "
             />
             <div
-                v-if="dialog.kind !== 'rename' && what === 'doc' && templates.length > 0"
+                v-if="dialog.kind !== 'rename' && what === 'doc'"
                 class="file-dialog__templates"
                 role="group"
                 aria-label="Шаблон"
@@ -125,20 +143,68 @@ function submit(): void {
                 <div class="file-dialog__chips">
                     <PxChip
                         selectable
-                        :selected="template === null"
-                        @update:selected="template = null"
+                        :selected="template === null && form === null"
+                        @update:selected="
+                            template = null;
+                            form = null;
+                        "
                     >
                         Пустой
+                    </PxChip>
+                    <PxChip
+                        v-for="item in DOC_TEMPLATES"
+                        :key="item.id"
+                        selectable
+                        :selected="form?.id === item.id"
+                        @update:selected="
+                            template = null;
+                            form = item;
+                        "
+                    >
+                        {{ item.label }}
                     </PxChip>
                     <PxChip
                         v-for="path in templates"
                         :key="path"
                         selectable
                         :selected="template === path"
-                        @update:selected="template = path"
+                        @update:selected="
+                            template = path;
+                            form = null;
+                        "
                     >
                         {{ templateName(path) }}
                     </PxChip>
+                </div>
+                <p
+                    v-if="form"
+                    class="file-dialog__where"
+                >
+                    {{ form.detail }}
+                </p>
+                <div
+                    v-if="form"
+                    class="file-dialog__fields"
+                >
+                    <template
+                        v-for="field in formFields"
+                        :key="field.key"
+                    >
+                        <textarea
+                            v-if="field.kind === 'text' || field.kind === 'list'"
+                            v-model="values[field.key]"
+                            class="file-dialog__area"
+                            :rows="field.kind === 'list' ? 3 : 4"
+                            :placeholder="field.placeholder"
+                            :aria-label="field.label"
+                        />
+                        <PxInput
+                            v-else
+                            v-model="values[field.key]"
+                            :label="field.label"
+                            :placeholder="field.placeholder"
+                        />
+                    </template>
                 </div>
             </div>
         </form>
@@ -242,5 +308,22 @@ function submit(): void {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-8);
+}
+
+.file-dialog__fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+.file-dialog__area {
+    width: 100%;
+    padding: var(--space-8) var(--space-12);
+    font: var(--text-body);
+    color: var(--ink);
+    background: var(--surface);
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-12);
+    resize: vertical;
 }
 </style>
