@@ -12,3 +12,5 @@ onlyBuiltDependencies:
 overrides:
     stylelint-config-recommended-vue>stylelint-config-html: ^1.1.0
     stylelint-config-recommended-vue>stylelint-config-recommended: ^14.0.1
+    # docx тянет @types/node 26 — вторая копия vite ломает typecheck desktop (см. CLAUDE.md).
+    '@types/node': ^24.19.2

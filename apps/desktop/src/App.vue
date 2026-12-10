@@ -968,6 +968,7 @@ const syncTone = computed<SyncTone>(() => {
                 @save="workspace.save"
                 @open-link="openLink"
                 @command="runCommand"
+                @notice="sync.notify"
             />
             <ArtifactPanel
                 v-if="author.editing"

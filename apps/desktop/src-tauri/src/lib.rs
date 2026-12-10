@@ -56,6 +56,7 @@ pub fn run() {
             commands::agent_detect,
             commands::agent_run,
             commands::agent_launch,
+            commands::save_export,
         ])
         .run(tauri::generate_context!())
         .expect("не удалось запустить приложение Tauri");
