@@ -23,7 +23,8 @@
 - **Linux (Ubuntu 22.04+)**: `.deb` (`sudo apt install ./pixo….deb`) или `.AppImage` (`chmod +x` и запуск).
 
 Автообновление пока **выключено**: о новой версии сообщают в чат, установщик берут из последнего
-релиза в `pixo_pro/workspace-releases` и ставят поверх (данные не тронутся). Подробно —
+релиза в [Releases репозитория приложения](https://github.com/golditat/pixo-workspace-app/releases)
+и ставят поверх (данные не тронутся). Подробно —
 [README, «Установка и обновления»](../README.md#установка-и-обновления-для-участников).
 
 ## Первый запуск
@@ -59,23 +60,21 @@
 
 Один раз:
 
-1. В GitLab — **публичный** проект `pixo_pro/workspace-releases` (только файлы релизов, кода там нет;
-   приложение скачивает обновления без входа). Токен проекта с правом `api` → секрет
-   `GITLAB_RELEASES_TOKEN` в репозитории приложения на GitHub.
-2. Ключ подписи обновлений — `~/.tauri/pixo-workspace.key` (+ `.password`) у сопровождающего;
+1. Ключ подписи обновлений — `~/.tauri/pixo-workspace.key` (+ `.password`) у сопровождающего;
    в секретах GitHub — `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Открытый
    ключ — в `apps/desktop/src-tauri/tauri.conf.json`. **Потеря ключа = вручную переустановить у всех.**
-3. Зеркало модели смыслового поиска: `GITLAB_RELEASES_TOKEN=… pnpm release:model` — ~140 МБ с Hugging
-   Face в пакет `model-Xenova__multilingual-e5-small` того же проекта. Без зеркала приложение качает
-   модель с Hugging Face; повторять — только при смене модели.
+2. Зеркало модели смыслового поиска — необязательно: `GITLAB_RELEASES_TOKEN=… pnpm release:model`
+   кладёт ~140 МБ с Hugging Face в GitLab-пакет. Без зеркала приложение качает модель прямо
+   с Hugging Face (медленнее в первый запуск); повторять — только при смене модели.
 
 Каждая версия:
 
 1. Версия в `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`,
    `apps/desktop/package.json` и `CHANGELOG.md`; MR в main.
-2. Тег `vX.Y.Z` → GitHub Actions «Release»: Windows и Linux собираются, подписываются и уходят в GitLab.
-3. На своём Mac: `GITLAB_RELEASES_TOKEN=… pnpm release:mac` — универсальная сборка (Apple Silicon +
-   Intel) в тот же `latest.json`. Порядок шагов 2 и 3 не важен.
+2. Тег `vX.Y.Z` → GitHub Actions «Release»: Windows и Linux собираются, подписываются и
+   прикрепляются к релизу `vX.Y.Z` в Releases этого репозитория.
+3. На своём Mac: `pnpm release:mac` (нужен залогиненный `gh`) — универсальная сборка
+   (Apple Silicon + Intel) добавляется в тот же релиз. Порядок шагов 2 и 3 не важен.
 
 Подпись сборок сертификатами Apple и Windows — когда появятся сертификаты: шаги добавятся в
 `release.yml` и `release/mac.sh`, остальное не меняется.

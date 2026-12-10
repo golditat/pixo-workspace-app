@@ -1,11 +1,11 @@
-# Релиз Pixo Workspace: сборка Windows и Linux, подпись обновлений, публикация в GitLab
-# (пакеты проекта релизов) и latest.json для автообновления. macOS собирается на своём Mac:
-# pnpm release:mac (раннеры macOS не берём — см. CLAUDE.md).
+# Релиз Pixo Workspace: сборка Windows и Linux, подпись обновлений, публикация в GitHub Releases
+# этого репозитория (установщики + файлы обновлений с подписями — пригодятся, когда вернём
+# автообновление). macOS собирается на своём Mac: pnpm release:mac (раннеры macOS не берём —
+# см. CLAUDE.md).
 #
 # Запуск: тег vX.Y.Z, совпадающий с версией в apps/desktop/src-tauri/tauri.conf.json.
-# Секреты репозитория:
-#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD — ключ подписи обновлений;
-#   GITLAB_RELEASES_TOKEN — токен проекта релизов в GitLab (api).
+# Секреты репозитория: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD —
+# ключ подписи обновлений. Токен для публикации не нужен: используется встроенный github.token.
 name: Release
 
 on:
@@ -13,7 +13,7 @@ on:
         tags: ['v*']
 
 permissions:
-    contents: read
+    contents: write
 
 jobs:
     build:
@@ -55,18 +55,21 @@ jobs:
                   retention-days: 7
 
     publish:
-        name: Публикация в GitLab
+        name: Публикация в GitHub Releases
         needs: build
         runs-on: ubuntu-22.04
         steps:
-            - uses: actions/checkout@v5
-            - uses: actions/setup-node@v5
-              with:
-                  node-version: 24
             - uses: actions/download-artifact@v4
               with:
                   path: bundles
-            - name: Файлы и latest.json
+            - name: Установщики и файлы обновлений в релиз тега
               env:
-                  GITLAB_RELEASES_TOKEN: ${{ secrets.GITLAB_RELEASES_TOKEN }}
-              run: node apps/desktop/release/publish.ts --dir bundles --version "$GITHUB_REF_NAME"
+                  GH_TOKEN: ${{ github.token }}
+              shell: bash
+              run: |
+                  files=$(find bundles -type f | sort)
+                  echo "$files"
+                  gh release create "$GITHUB_REF_NAME" \
+                      --title "$GITHUB_REF_NAME" \
+                      --generate-notes \
+                      $files

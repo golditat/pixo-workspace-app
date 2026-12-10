@@ -964,3 +964,19 @@ time_criticality + risk_reduction`. У ICE и своей формулы матр
   моим задачам / ревьюер моих документов / планировщик дня) в стиле агентов из
   fixtures/workspace-demo: инструменты MCP, комментарий вместо правки, ссылки [[номер]].
 - docs/pilot.md синхронизирован: «обновляется само» заменено на ручную установку.
+
+Решения «релизы в GitHub» (10.12.2026; пользователь: «не могу найти проект релизов — положи релизы
+в этот репозиторий»):
+
+- Причина смены: GitLab-проект `pixo_pro/workspace-releases` так и не был создан (его нельзя
+  создать из сессии, ручной шаг потерялся). Релизы теперь в Releases репозитория приложения
+  golditat/pixo-workspace-app — участники и так имеют доступ.
+- release.yml: permissions `contents: write`, job publish — `gh release create "$TAG"
+  --generate-notes` со всеми файлами bundle (установщики + .app.tar.gz/.sig — пригодятся для
+  автообновления). Токен не нужен: встроенный github.token.
+- mac.sh: вместо publish.ts — `gh release view || create` + `gh release upload --clobber`
+  (macOS собирают вручную, релиз от CI может уже существовать или нет).
+- release/publish.ts и его тесты НЕ тронуты: это путь автообновления (GitLab-пакеты +
+  latest.json с мерджем платформ), вернём вместе с UPDATES_ENABLED.
+- Зеркало модели поиска (release:model) осталось на GitLab-пакетах — оно необязательное, без
+  него приложение качает модель с Hugging Face. GITLAB_RELEASES_TOKEN теперь нужен только для него.
