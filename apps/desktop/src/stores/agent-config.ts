@@ -118,6 +118,15 @@ export const useAgentConfigStore = defineStore('agent-config', () => {
         form.value = next;
     }
 
+    /** Агент из мастера (рецепт или черновик «словами») — форма уже собрана. */
+    function createFromForm(next: AgentForm): void {
+        reset();
+        selected.value = next.name;
+        originalYaml.value = null;
+        originalMd.value = null;
+        form.value = next;
+    }
+
     /** Агент из несохранённой формы — для пробного запуска (включён, даже если выключен в форме). */
     function draftAgent(): { agent: WorkspaceAgent; config: string } | null {
         if (!form.value || problems.value.length > 0) return null;
@@ -161,6 +170,9 @@ export const useAgentConfigStore = defineStore('agent-config', () => {
         const current = form.value;
         if (!current || !dirty.value) return null;
         if (problems.value.length > 0) return problems.value[0] ?? null;
+        // Новый агент — сначала пробный запуск (E-01): видно, что он предложит, до MR.
+        if (isNew.value && !trialResult.value && !trialError.value)
+            return 'Сначала пробный запуск — посмотрите, что агент предложит на пяти последних задачах';
         saving.value = true;
         try {
             const me = currentIdentity().login;
@@ -209,6 +221,7 @@ export const useAgentConfigStore = defineStore('agent-config', () => {
         trialError,
         select,
         create,
+        createFromForm,
         trial,
         save,
     };

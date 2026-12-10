@@ -701,6 +701,7 @@ const syncTone = computed<SyncTone>(() => {
             :trial-error="agentConfig.trialError"
             @select="agentConfig.select"
             @create="agentConfig.create"
+            @create-form="agentConfig.createFromForm"
             @trial="agentConfig.trial"
             @save="saveAgent"
         />

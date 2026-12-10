@@ -16,6 +16,7 @@ import { computed, ref } from 'vue';
 
 import type { AgentListItem } from '../stores/agent-config';
 import { PxBanner, PxButton, PxChip, PxEmptyState, PxInput, PxModal, PxSpinner } from '../ui';
+import AgentWizard from './AgentWizard.vue';
 import { excerpt, mark } from './diff';
 
 // Экран 8 «Настройка агента» (P-36): форма поверх agents/<имя>.yml и agents/<имя>.md. YAML справа
@@ -59,6 +60,7 @@ const form = defineModel<AgentForm | null>('form', { required: true });
 const emit = defineEmits<{
     select: [name: string];
     create: [label: string];
+    createForm: [form: AgentForm];
     trial: [];
     save: [];
 }>();
@@ -156,15 +158,8 @@ const instructions = computed({
     },
 });
 
-// Новый агент.
+// Новый агент — через мастер (E-01): рецепт, «словами» или с нуля.
 const creating = ref(false);
-const newLabel = ref('');
-function submitNew(): void {
-    if (!newLabel.value.trim()) return;
-    emit('create', newLabel.value);
-    newLabel.value = '';
-    creating.value = false;
-}
 
 // Пробный запуск: что ушло бы сразу, что — на ревью, что было бы закрыто.
 const TRIAL_BADGE: Record<string, { label: string; tone: string }> = {
@@ -313,6 +308,13 @@ function confirmSave(): void {
                     Сохранить — откроет MR
                 </PxButton>
             </div>
+            <PxBanner
+                v-if="isNew && form && !trialResult && !trialError"
+                tone="info"
+            >
+                Новый агент — сначала пробный запуск: посмотрите, что он предложит на пяти последних
+                задачах, потом сохраняйте.
+            </PxBanner>
             <PxBanner
                 v-if="saved"
                 tone="success"
@@ -675,35 +677,16 @@ function confirmSave(): void {
             </div>
         </template>
 
-        <PxModal
-            v-model:open="creating"
-            title="Новый агент"
-        >
-            <form
-                class="agent-config__new"
-                @submit.prevent="submitNew"
-            >
-                <PxInput
-                    v-model="newLabel"
-                    label="Название"
-                    placeholder="Например, Агент релизов"
-                />
-            </form>
-            <template #footer>
-                <PxButton
-                    variant="ghost"
-                    @click="creating = false"
-                >
-                    Отмена
-                </PxButton>
-                <PxButton
-                    :disabled="!newLabel.trim()"
-                    @click="submitNew"
-                >
-                    Создать
-                </PxButton>
-            </template>
-        </PxModal>
+        <AgentWizard
+            :open="creating"
+            :taken="list.map((a) => a.name)"
+            @update:open="creating = $event"
+            @create="emit('createForm', $event)"
+            @create-scratch="
+                emit('create', $event);
+                creating = false;
+            "
+        />
 
         <PxModal
             v-model:open="previewOpen"

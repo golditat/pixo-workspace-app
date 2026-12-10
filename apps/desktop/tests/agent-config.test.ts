@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const tauri = vi.hoisted(() => ({ isTauri: vi.fn(() => false), invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => tauri);
 
+import { AGENT_RECIPES, applyRecipe, draftAgentForm } from '@pixo/core';
+
 import type { DemoLauncher } from '../src/agent/launch';
 import { MemoryWorkspace } from '../src/files/workspace-port';
 import { useAgentStore } from '../src/stores/agent';
@@ -82,21 +84,58 @@ describe('настройка агента (экран 8)', () => {
         expect(memory.writes.size).toBe(0);
     });
 
-    it('новый агент: имя из названия, оба файла в MR; ошибки формы не дают сохранить', async () => {
+    it('новый агент (E-01): без пробного запуска MR нет, после — оба файла в MR', async () => {
         const { store } = await setup();
         store.create('Агент релизов');
         expect(store.isNew).toBe(true);
         expect(store.form?.name).toBe('agent-relizov');
+        expect(await store.save()).toBe(
+            'Сначала пробный запуск — посмотрите, что агент предложит на пяти последних задачах',
+        );
+        expect(window.__pixoProposals).toEqual([]);
+
+        await store.trial();
+        expect(store.trialError).toBeNull();
         expect(await store.save()).toBeNull();
         expect(window.__pixoProposals?.[0]?.files.map(([p]) => p)).toEqual([
             'agents/agent-relizov.yml',
             'agents/agent-relizov.md',
         ]);
         expect(window.__pixoProposals?.[0]?.title).toBe('agents: agent-relizov — новый агент');
-        store.create('Ещё один');
-        store.form = { ...store.form!, manual: false };
-        expect(store.problems).toContain('Нужен хотя бы один способ запуска');
-        expect(await store.save()).toBe('Нужен хотя бы один способ запуска');
+
+        // Пробный запуск пропускается для существующего агента (правка настроек).
+        await store.select('triage');
+        store.form = { ...store.form!, label: 'Агент триажа — правка' };
+        expect(await store.save()).toBeNull();
+        expect(window.__pixoProposals?.length).toBe(2);
+    });
+
+    it('мастер: агент из рецепта и «словами» проходит схему', async () => {
+        const { store } = await setup();
+        const taken = new Set(store.list.map((a) => a.name));
+        const recipe = AGENT_RECIPES.find((r) => r.id === 'weekly-digest')!;
+        store.createFromForm(applyRecipe(recipe, taken));
+        expect(store.isNew).toBe(true);
+        expect(store.form?.schedule).toBe('0 6 * * 1-5');
+        expect(store.problems).toEqual([]);
+
+        const good = {
+            label: 'Агент релизов',
+            events: ['pr.merged'],
+            schedule: null,
+            read: ['tasks/**'],
+            write: ['tasks/**'],
+            policy: { 'task.update.status': 'review' },
+            maxChanges: 5,
+            notify: [],
+            instructions: 'После мёрджа PR переводи задачу в «Готово».',
+        };
+        const draft = draftAgentForm(good, taken);
+        expect(draft.ok).toBe(true);
+        if (!draft.ok) return;
+        store.createFromForm(draft.form);
+        expect(store.problems).toEqual([]);
+        expect(store.form?.manual).toBe(false);
     });
 
     it('пробный запуск: на несохранённой форме, без очереди и записи', async () => {
