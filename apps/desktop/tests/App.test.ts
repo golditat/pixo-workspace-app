@@ -39,6 +39,34 @@ it('правка файлов из дерева запускает коммит 
     wrapper.unmount();
 });
 
+it('после синхронизации файл, пришедший от другого человека, появляется в дереве', async () => {
+    const { useSyncStore } = await import('../src/stores/sync');
+    const { useWorkspaceStore } = await import('../src/stores/workspace');
+    const pinia = createPinia();
+    const wrapper = mount(App, { global: { plugins: [pinia] } });
+    await flushPromises();
+    const workspace = useWorkspaceStore(pinia);
+    const sync = useSyncStore(pinia);
+    expect(workspace.port).not.toBeNull();
+
+    // Чужой коммит попал в рабочую копию при pull: в порту появился файл, которого не было при старте.
+    const port = workspace.port!;
+    await port.write(
+        'docs/foreign.md',
+        '---\ntitle: Чужой документ\n---\nПришёл со слитым MR другого человека.\n',
+    );
+    // Синхронизация закончилась — lastSyncedAt изменился.
+    sync.state = { ...(sync.state ?? {}), lastSyncedAt: Date.now() } as typeof sync.state;
+    await flushPromises();
+
+    const tree = wrapper.get('[role="tree"]');
+    const row = tree.findAll('button').find((b) => b.text().includes('Чужой документ'));
+    expect(row).toBeDefined();
+    // Уведомления разобраны после обновлённого пространства, а не до него.
+    expect(workspace.texts.get('docs/foreign.md')).toContain('слитым MR');
+    wrapper.unmount();
+});
+
 it('команды редактора: задача из выделения, артефакт, переход по битой ссылке', async () => {
     const { useSyncStore } = await import('../src/stores/sync');
     const { useWorkspaceStore } = await import('../src/stores/workspace');
