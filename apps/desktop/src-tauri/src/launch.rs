@@ -303,7 +303,8 @@ mod tests {
                 "--as",
                 "ivan-petrov",
                 "--draft",
-                "/tmp/run/draft"
+                // Путь собирает Path::join — на Windows разделитель обратный.
+                &Path::new("/tmp/run").join("draft").to_string_lossy()
             ]
         );
         let args = launch_args(
