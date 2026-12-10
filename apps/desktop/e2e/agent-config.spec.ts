@@ -131,3 +131,33 @@ test('мастер «словами»: описание → черновик л�
     // Чужих записей нет: черновик ничего не сохранил.
     expect(await writes(page)).toBe(0);
 });
+
+test('личный агент (E-02): «Новый личный» → сохранение без MR → запуск с задачи', async ({
+    page,
+}) => {
+    await openAgents(page);
+    await page.getByRole('button', { name: 'Новый личный' }).click();
+    const wizard = page.getByRole('dialog', { name: 'Новый агент' });
+    await wizard.getByRole('button', { name: 'Создать' }).click();
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Дежурный по бэклогу' }),
+    ).toBeVisible();
+    // Личный: без требования пробного запуска, сохранение сразу на компьютер.
+    await page.getByRole('button', { name: 'Сохранить на этом компьютере' }).click();
+    await expect(page.getByText('Личный агент сохранён на этом компьютере')).toBeVisible();
+    expect(await page.evaluate(() => window.__pixoProposals?.length ?? 0)).toBe(0);
+
+    // Перезагрузка: агент остался, помечен «личный», отличим от общих.
+    await page.reload();
+    await openAgents(page);
+    await page.getByRole('button', { name: /^Дежурный по бэклогу/ }).click();
+    await expect(page.getByText('личный').first()).toBeVisible();
+
+    // Ручной запуск с карточки задачи — как у агентов пространства.
+    await page.getByRole('button', { name: 'Документы' }).click();
+    const tree = page.getByRole('tree', { name: 'Файлы пространства' });
+    await tree.getByText('tasks', { exact: true }).click();
+    await tree.getByText('TASK-0147 · Таймер автоприёмки акта').click();
+    await page.getByRole('button', { name: 'Агент', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Дежурный по бэклогу/ }).last()).toBeVisible();
+});

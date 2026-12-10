@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- выдуманные асинхронные реализации интерфейсов */
+import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -16,6 +17,7 @@ import { MemoryWorkspace } from '../src/files/workspace-port';
 import { useAgentStore } from '../src/stores/agent';
 import { useAgentConfigStore } from '../src/stores/agent-config';
 import { useLaunchStore } from '../src/stores/launch';
+import { usePersonalAgentsStore } from '../src/stores/personal-agents';
 import { useWorkspaceStore } from '../src/stores/workspace';
 
 const DEMO = join(__dirname, '../../../fixtures/workspace-demo');
@@ -160,6 +162,38 @@ describe('настройка агента (экран 8)', () => {
         expect(job?.prompt).toContain('TASK-0163 «Поиск по чату проекта»');
         expect(launch.proposals).toEqual([]);
         expect(memory.writes.size).toBe(0);
+    });
+
+    it('личный агент (E-02): сохранение на компьютере без MR; пробный запуск не обязателен', async () => {
+        const { store } = await setup();
+        store.createPersonalLabel('Мой помощник');
+        expect(store.personalMode).toBe(true);
+        expect(store.isNew).toBe(true);
+        store.form = { ...store.form!, instructions: 'Оставь короткий комментарий к задаче.' };
+        store.savePersonal();
+        expect(window.__pixoProposals).toEqual([]);
+
+        store.savePersonal();
+        expect(usePersonalAgentsStore().names).toEqual(['moi-pomoschnik']);
+        const saved = usePersonalAgentsStore().files['moi-pomoschnik'];
+        assert(saved);
+        expect(saved.yml).toContain('instructions: agents/moi-pomoschnik.md');
+        expect(saved.md).toContain('Оставь короткий комментарий');
+
+        // Открыть, поправить, сохранить — файл локальный; MR нет и у правки.
+        store.selectPersonal('moi-pomoschnik');
+        expect(store.personalMode).toBe(true);
+        assert(store.form);
+        store.form = { ...store.form, label: 'Мой помощник 2' };
+        store.savePersonal();
+        const updated = usePersonalAgentsStore().files['moi-pomoschnik'];
+        assert(updated);
+        expect(updated.label).toBe('Мой помощник 2');
+
+        store.removePersonal();
+        expect(usePersonalAgentsStore().names).toEqual([]);
+        expect(store.form).toBeNull();
+        expect(store.personalMode).toBe(false);
     });
 
     it('битый конфиг — сообщение вместо формы', async () => {

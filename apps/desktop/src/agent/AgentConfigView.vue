@@ -11,7 +11,7 @@ import {
     type ProposalRecord,
     scheduleText,
 } from '@pixo/core';
-import { Bot, FlaskConical, GitPullRequest, Lock, Plus, X } from 'lucide-vue-next';
+import { Bot, FlaskConical, GitPullRequest, Lock, Plus, User, X } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 import type { AgentListItem } from '../stores/agent-config';
@@ -37,6 +37,8 @@ const {
     trialRunning = false,
     trialResult = null,
     trialError = null,
+    personalMode = false,
+    personalList = [],
 } = defineProps<{
     list: readonly AgentListItem[];
     selected: string | null;
@@ -53,6 +55,8 @@ const {
     trialRunning?: boolean;
     trialResult?: ProposalRecord | null;
     trialError?: string | null;
+    personalMode?: boolean;
+    personalList?: readonly AgentListItem[];
 }>();
 
 const form = defineModel<AgentForm | null>('form', { required: true });
@@ -61,6 +65,11 @@ const emit = defineEmits<{
     select: [name: string];
     create: [label: string];
     createForm: [form: AgentForm];
+    createPersonalForm: [form: AgentForm];
+    createPersonalScratch: [label: string];
+    selectPersonal: [name: string];
+    removePersonal: [];
+    savePersonal: [];
     trial: [];
     save: [];
 }>();
@@ -160,6 +169,7 @@ const instructions = computed({
 
 // Новый агент — через мастер (E-01): рецепт, «словами» или с нуля.
 const creating = ref(false);
+const creatingPersonal = ref(false);
 
 // Пробный запуск: что ушло бы сразу, что — на ревью, что было бы закрыто.
 const TRIAL_BADGE: Record<string, { label: string; tone: string }> = {
@@ -206,6 +216,12 @@ function confirmSave(): void {
     emit('save');
     previewOpen.value = false;
 }
+
+// Личный агент (E-02): сохранение и удаление — сразу, без окна MR.
+function saveCurrent(): void {
+    if (personalMode) emit('savePersonal');
+    else openPreview();
+}
 </script>
 
 <template>
@@ -236,12 +252,25 @@ function confirmSave(): void {
                 selected
             >
                 {{ form.label }}
-                <span class="agent-config__tab-state">новый</span>
+                <span class="agent-config__tab-state">{{
+                    personalMode ? 'новый личный' : 'новый'
+                }}</span>
+            </PxChip>
+            <PxChip
+                v-for="item in personalList"
+                :key="item.name"
+                selectable
+                :selected="item.name === selected && personalMode"
+                @update:selected="emit('selectPersonal', item.name)"
+            >
+                {{ item.label }}
+                <span class="agent-config__tab-state">
+                    {{ item.broken ? 'ошибка' : item.enabled ? 'личный' : 'личный · выключен' }}
+                </span>
             </PxChip>
             <PxButton
                 variant="ghost"
                 size="sm"
-                :disabled="!canPropose"
                 @click="creating = true"
             >
                 <template #icon>
@@ -252,6 +281,20 @@ function confirmSave(): void {
                     />
                 </template>
                 Новый агент
+            </PxButton>
+            <PxButton
+                variant="ghost"
+                size="sm"
+                @click="creatingPersonal = true"
+            >
+                <template #icon>
+                    <User
+                        :size="16"
+                        :stroke-width="2"
+                        aria-hidden="true"
+                    />
+                </template>
+                Новый личный
             </PxButton>
         </div>
 
@@ -294,9 +337,9 @@ function confirmSave(): void {
                     Пробный запуск
                 </PxButton>
                 <PxButton
-                    :disabled="!dirty || !canPropose"
+                    :disabled="!dirty || (!canPropose && !personalMode)"
                     :loading="saving"
-                    @click="openPreview"
+                    @click="saveCurrent"
                 >
                     <template #icon>
                         <GitPullRequest
@@ -305,7 +348,14 @@ function confirmSave(): void {
                             aria-hidden="true"
                         />
                     </template>
-                    Сохранить — откроет MR
+                    {{ personalMode ? 'Сохранить на этом компьютере' : 'Сохранить — откроет MR' }}
+                </PxButton>
+                <PxButton
+                    v-if="personalMode && !isNew"
+                    variant="ghost"
+                    @click="emit('removePersonal')"
+                >
+                    Удалить
                 </PxButton>
             </div>
             <PxBanner
@@ -685,6 +735,16 @@ function confirmSave(): void {
             @create-scratch="
                 emit('create', $event);
                 creating = false;
+            "
+        />
+        <AgentWizard
+            :open="creatingPersonal"
+            :taken="[...list.map((a) => a.name), ...personalList.map((a) => a.name)]"
+            @update:open="creatingPersonal = $event"
+            @create="emit('createPersonalForm', $event)"
+            @create-scratch="
+                emit('createPersonalScratch', $event);
+                creatingPersonal = false;
             "
         />
 
