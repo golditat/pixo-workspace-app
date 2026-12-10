@@ -91,6 +91,12 @@ async function saveAgent(): Promise<void> {
         sync.notify(`MR !${agentConfig.saved.number} открыт: агент — на утверждении`);
 }
 
+// Личный агент (E-02): сохраняется на этом компьютере, без MR.
+function savePersonalAgent(): void {
+    agentConfig.savePersonal();
+    sync.notify('Личный агент сохранён на этом компьютере');
+}
+
 // Кодовые репозитории (P-37): события раз в 5 минут, правило статусов для моих задач.
 const code = useCodeStore();
 watch(
@@ -699,9 +705,16 @@ const syncTone = computed<SyncTone>(() => {
             :trial-running="agentConfig.trialRunning"
             :trial-result="agentConfig.trialResult"
             :trial-error="agentConfig.trialError"
+            :personal-mode="agentConfig.personalMode"
+            :personal-list="agentConfig.personalList"
             @select="agentConfig.select"
+            @select-personal="agentConfig.selectPersonal"
             @create="agentConfig.create"
             @create-form="agentConfig.createFromForm"
+            @create-personal-form="agentConfig.createPersonal"
+            @create-personal-scratch="agentConfig.createPersonalLabel"
+            @save-personal="savePersonalAgent"
+            @remove-personal="agentConfig.removePersonal"
             @trial="agentConfig.trial"
             @save="saveAgent"
         />
