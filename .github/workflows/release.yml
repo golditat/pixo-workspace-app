@@ -67,7 +67,9 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               shell: bash
               run: |
-                  files=$(find bundles -type f | sort)
+                  files=$(find bundles -type f \
+                      \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
+                         -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) | sort)
                   echo "$files"
                   gh release create "$GITHUB_REF_NAME" \
                       --title "$GITHUB_REF_NAME" \
