@@ -84,6 +84,7 @@ export class DemoAgent implements AgentRunner {
     run(_kind: AgentKind, job: AgentJob): Promise<unknown> {
         this.lastJob = job;
         if (job.purpose === 'ask') return Promise.resolve(demoAnswer(job.prompt));
+        if (job.purpose === 'agent-draft') return Promise.resolve(demoAgentDraft(job.prompt));
         if (job.purpose === 'artifact') return Promise.resolve(demoArtifact(job.prompt));
         if (job.purpose === 'artifact-edit') return Promise.resolve(demoArtifactEdit(job.prompt));
         const values = (
@@ -167,6 +168,30 @@ function firstSentence(text: string): string {
         .trim();
     const match = /^.*?[.!?](?=\s|$)/.exec(clean);
     return (match ? match[0] : clean).slice(0, 240);
+}
+
+/**
+ * Демо-черновик агента «словами» (E-01): название — первые слова описания, теги и комментарии —
+ * сами, остальное — на ревью. Детерминированно для e2e.
+ */
+function demoAgentDraft(prompt: string): unknown {
+    const text = (/"""\n([\s\S]*?)\n"""/.exec(prompt)?.[1] ?? '').trim();
+    const label = `Агент «${text.split(/\s+/).slice(0, 3).join(' ')}»`;
+    return {
+        label,
+        events: ['task.created'],
+        schedule: null,
+        read: ['tasks/**', 'docs/**'],
+        write: ['tasks/**'],
+        policy: {
+            'task.update.tags': 'auto',
+            'comment.create': 'auto',
+            'task.update.epic': 'review',
+        },
+        maxChanges: 10,
+        notify: [],
+        instructions: `# ${label}\n\nОписание человека:\n\n> ${text}\n`,
+    };
 }
 
 function demoAnswer(prompt: string): unknown {

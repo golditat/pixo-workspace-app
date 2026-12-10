@@ -76,20 +76,58 @@ test('пробный запуск: что ушло бы сразу, на рев�
     await expect(page.getByRole('button', { name: /ждут решения/ })).toHaveCount(0);
 });
 
-test('новый агент: оба файла уходят MR', async ({ page }) => {
+test('новый агент через мастер (E-01): рецепт → пробный запуск обязателен → MR', async ({
+    page,
+}) => {
     await openAgents(page);
     await page.getByRole('button', { name: 'Новый агент' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Новый агент' });
-    await dialog.getByLabel('Название').fill('Агент релизов');
-    await dialog.getByRole('button', { name: 'Создать' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Агент релизов' })).toBeVisible();
-    await page.getByLabel('Инструкция · agents/agent-relizov.md').fill('Собирай заметки к релизу.');
+    const wizard = page.getByRole('dialog', { name: 'Новый агент' });
+
+    // Каталог рецептов: карточки с описаниями; выбран первый — «Дежурный по бэклогу».
+    await expect(wizard.getByText('Разбирает новые задачи: теги, эпик, дубли')).toBeVisible();
+    await wizard.getByRole('button', { name: 'Создать' }).click();
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Дежурный по бэклогу' }),
+    ).toBeVisible();
+    const yaml = page.getByRole('region', { name: /agents\// }).first();
+    await expect(yaml).toContainText('task.update.tags: auto');
+    // До пробного запуска сохранение блокировано: в окне MR и уведомлением.
     await page.getByRole('button', { name: 'Сохранить — откроет MR' }).click();
     await page
-        .getByRole('dialog', { name: 'Новый агент — MR' })
+        .getByRole('dialog', { name: /Новый агент — MR/ })
+        .getByRole('button', { name: 'Открыть MR' })
+        .click();
+    await expect(
+        page.getByText('Сначала пробный запуск — посмотрите, что агент предложит'),
+    ).toBeVisible();
+    expect(await page.evaluate(() => window.__pixoProposals?.length ?? 0)).toBe(0);
+
+    await page.getByRole('button', { name: 'Пробный запуск' }).first().click();
+    await expect(page.getByText('Агент ничего бы не изменил.')).toBeVisible();
+    await page.getByRole('button', { name: 'Сохранить — откроет MR' }).click();
+    await page
+        .getByRole('dialog', { name: /Новый агент — MR/ })
         .getByRole('button', { name: 'Открыть MR' })
         .click();
     await expect(page.getByText(/MR !1 открыт — изменения/)).toBeVisible();
     const files = await page.evaluate(() => window.__pixoProposals?.[0]?.files.map((f) => f[0]));
-    expect(files).toEqual(['agents/agent-relizov.yml', 'agents/agent-relizov.md']);
+    expect(files).toEqual(['agents/dezhurnyi-po-beklogu.yml', 'agents/dezhurnyi-po-beklogu.md']);
+});
+
+test('мастер «словами»: описание → черновик локального агента → форма', async ({ page }) => {
+    await openAgents(page);
+    await page.getByRole('button', { name: 'Новый агент' }).click();
+    const wizard = page.getByRole('dialog', { name: 'Новый агент' });
+    await wizard.getByRole('tab', { name: 'Словами' }).click();
+    await wizard
+        .locator('#agent-wizard-words')
+        .fill('Проверяй новые задачи, ставь теги по описанию, дубликаты — мне на ревью');
+    await wizard.getByRole('button', { name: 'Придумать' }).click();
+    // Демо-агент вернул каркас; форма открыта, инструкция — из описания.
+    await expect(
+        page.getByRole('heading', { level: 1, name: /Агент «Проверяй новые/ }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Пробный запуск' }).first()).toBeVisible();
+    // Чужих записей нет: черновик ничего не сохранил.
+    expect(await writes(page)).toBe(0);
 });
