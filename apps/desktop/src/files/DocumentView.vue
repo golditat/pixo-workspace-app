@@ -7,12 +7,15 @@ import {
     parseMarkdown,
     type SlashCommand,
 } from '@pixo/core';
+import { findTables } from '@pixo/core';
+import { Download, FileSpreadsheet, FileText, Printer } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import type { ArtifactMount } from '../editor/live-preview';
 import MarkdownEditor from '../editor/MarkdownEditor.vue';
 import type { EditorMode } from '../editor/types';
-import { PxCard, PxSegmented } from '../ui';
+import { PxCard, PxPopover, PxSegmented } from '../ui';
+import { buildXlsx, docxBlob, printDocument, saveExport } from './export';
 
 const {
     path,
@@ -37,10 +40,55 @@ const emit = defineEmits<{
     save: [path: string, text: string];
     openLink: [target: string];
     command: [command: SlashCommand, selection: string, replace: (insert: string) => void];
+    notice: [text: string];
 }>();
 
 const mode = ref<EditorMode>('preview');
 const current = ref(text);
+
+// Экспорт (E-05): Word и Excel собираются локально, PDF — печатью движка просмотра.
+const exporting = ref(false);
+
+/** Имя файла без пути и расширения — основа имени выгрузки. */
+const fileStem = computed(() => path.slice(path.lastIndexOf('/') + 1).replace(/\.md$/, ''));
+
+async function exportAs(kind: 'docx' | 'xlsx', close: () => void): Promise<void> {
+    if (exporting.value) return;
+    exporting.value = true;
+    try {
+        if (kind === 'docx') {
+            const blob = await docxBlob(current.value);
+            const saved = await saveExport(`${fileStem.value}.docx`, blob);
+            emit(
+                'notice',
+                saved === fileStem.value ? 'Word сохранён загрузками' : `Word сохранён: ${saved}`,
+            );
+        } else {
+            const tables = sheetNames(current.value);
+            await saveExport(`${fileStem.value}.xlsx`, buildXlsx(current.value));
+            emit(
+                'notice',
+                tables === 0
+                    ? 'Excel сохранён — в документе не нашлось таблиц'
+                    : `Excel сохранён: ${tables} ${tables === 1 ? 'лист' : tables < 5 ? 'листа' : 'листов'}`,
+            );
+        }
+        close();
+    } catch (e) {
+        emit('notice', e instanceof Error ? e.message : String(e));
+    } finally {
+        exporting.value = false;
+    }
+}
+
+function sheetNames(markdown: string): number {
+    return findTables(markdown).length;
+}
+
+function exportPdf(close: () => void): void {
+    printDocument();
+    close();
+}
 
 const DOC_TYPES: Record<string, string> = {
     spec: 'Спецификация',
@@ -114,6 +162,61 @@ defineExpose({ flush });
                     { value: 'markdown', label: 'Markdown' },
                 ]"
             />
+            <PxPopover
+                class="document-view__export"
+                label="Скачать"
+                align="end"
+            >
+                <template #icon>
+                    <Download
+                        :size="14"
+                        :stroke-width="2"
+                        aria-hidden="true"
+                    />
+                </template>
+                <template #default="{ close }">
+                    <div class="document-view__export-menu">
+                        <button
+                            type="button"
+                            class="document-view__export-item"
+                            @click="exportPdf(close)"
+                        >
+                            <Printer
+                                :size="14"
+                                :stroke-width="2"
+                                aria-hidden="true"
+                            />
+                            PDF — печать
+                        </button>
+                        <button
+                            type="button"
+                            class="document-view__export-item"
+                            :disabled="exporting"
+                            @click="exportAs('docx', close)"
+                        >
+                            <FileText
+                                :size="14"
+                                :stroke-width="2"
+                                aria-hidden="true"
+                            />
+                            Word (.docx)
+                        </button>
+                        <button
+                            type="button"
+                            class="document-view__export-item"
+                            :disabled="exporting"
+                            @click="exportAs('xlsx', close)"
+                        >
+                            <FileSpreadsheet
+                                :size="14"
+                                :stroke-width="2"
+                                aria-hidden="true"
+                            />
+                            Excel (.xlsx)
+                        </button>
+                    </div>
+                </template>
+            </PxPopover>
         </div>
         <div
             v-if="meta.owner || meta.tags.length > 0"
@@ -149,6 +252,34 @@ defineExpose({ flush });
     flex-direction: column;
     gap: var(--space-16);
     max-width: var(--content-max);
+}
+
+.document-view__export-menu {
+    display: flex;
+    flex-direction: column;
+    min-width: var(--export-menu-min, 12rem);
+}
+
+.document-view__export-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    border: none;
+    background: none;
+    color: var(--ink);
+    font: var(--text-body);
+    text-align: left;
+    padding: var(--space-8) var(--space-12);
+    cursor: pointer;
+}
+
+.document-view__export-item:hover {
+    background: var(--surface-subtle);
+}
+
+.document-view__export-item:disabled {
+    color: var(--text-muted);
+    cursor: default;
 }
 
 .document-view__head {
