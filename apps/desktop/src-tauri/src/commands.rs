@@ -543,3 +543,39 @@ pub async fn agent_launch(
     })
     .await
 }
+
+/// Сохранить экспорт (E-05): файл в «Загрузки» пользователя, путь — в ответе.
+#[tauri::command]
+pub async fn save_export(name: String, bytes: Vec<u8>) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Имя файла без путей: только имя.
+        let clean = name.replace(['/', '\\'], "_");
+        if clean.is_empty() || clean.starts_with('.') {
+            return Err(Error::Other("Некорректное имя файла".into()));
+        }
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .map_err(|_| Error::Other("Не найти домашнюю папку".into()))?;
+        let dir = PathBuf::from(home).join("Downloads");
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Other(e.to_string()))?;
+        let mut path = dir.join(&clean);
+        // Не перезаписывать существующие: добавляем « (2)», « (3)»…
+        let stem = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let ext = path
+            .extension()
+            .map(|s| format!(".{}", s.to_string_lossy()))
+            .unwrap_or_default();
+        let mut n = 2;
+        while path.exists() {
+            path = dir.join(format!("{stem} ({n}){ext}"));
+            n += 1;
+        }
+        std::fs::write(&path, bytes).map_err(|e| Error::Other(e.to_string()))?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}

@@ -21,6 +21,7 @@ import { createLauncher } from '../agent/launch';
 import { currentIdentity } from '../identity';
 import { useAgentStore } from './agent';
 import { useCodeStore } from './code';
+import { usePersonalAgentsStore } from './personal-agents';
 import { useWorkspaceStore } from './workspace';
 
 /** Конфиги, которые workspace-mcp читает при старте, — для демо в памяти. */
@@ -57,8 +58,16 @@ export const useLaunchStore = defineStore('launch', () => {
     const team = ref<CommitInfo[]>([]);
 
     const workspace = useWorkspaceStore();
-    const forTask = computed(() => agentsForTask(workspace.agents));
-    const forWorkspace = computed(() => agentsForWorkspace(workspace.agents));
+    const personal = usePersonalAgentsStore();
+    // Личные агенты (E-02) — ручной запуск с карточки задачи, от имени владельца.
+    const allAgents = computed(() => [
+        ...workspace.agents,
+        ...personal.names
+            .map((name) => personal.agent(name))
+            .filter((a): a is NonNullable<typeof a> => a !== null),
+    ]);
+    const forTask = computed(() => agentsForTask(allAgents.value));
+    const forWorkspace = computed(() => agentsForWorkspace(allAgents.value));
     const pending = computed(() => proposals.value.filter((p) => p.status === 'pending'));
 
     const storageKey = computed(() => `pixo.proposals:${workspace.name}`);
@@ -131,13 +140,20 @@ export const useLaunchStore = defineStore('launch', () => {
             );
             const files = new Map(workspace.texts);
             for (const [path, text] of configs) if (text !== null) files.set(path, text);
+            // Личный агент (E-02): конфиг и инструкция — с этого компьютера.
+            const own = personal.files[agent.name];
+            if (own) {
+                files.set(`agents/${agent.name}.yml`, own.yml);
+                files.set(`agents/${agent.name}.md`, own.md);
+            }
             if (trial) files.set(`agents/${agent.name}.yml`, trial.config);
             const prompt = launchPrompt({
                 agent,
                 claudeMd: files.get('CLAUDE.md') ?? null,
                 instructions: trial
                     ? trial.instructions
-                    : (workspace.texts.get(agent.config.instructions) ??
+                    : (own?.md ??
+                      workspace.texts.get(agent.config.instructions) ??
                       (await port.read(agent.config.instructions))),
                 target,
             });

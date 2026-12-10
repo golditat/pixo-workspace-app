@@ -147,6 +147,34 @@ describe('режим «Просмотр»', () => {
         editor.unmount();
     });
 
+    it('табличный редактор (E-04): правка ячейки и «+ строка» — change с новым текстом', async () => {
+        const editor = mountEditor();
+        await flushPromises();
+        const dom = viewOf(editor).dom;
+        const cell = dom.querySelector<HTMLElement>('.cm-table td')!;
+        expect(cell.textContent).toBe('142 000 ₽');
+        cell.dispatchEvent(new Event('dblclick'));
+        const input = cell.querySelector<HTMLInputElement>('.cm-table__input')!;
+        input.value = '150 000 ₽';
+        input.dispatchEvent(new Event('blur'));
+        await flushPromises();
+        const dom2 = viewOf(editor).dom;
+        expect(dom2.querySelector('.cm-table td')?.textContent).toBe('150 000 ₽');
+
+        dom2.querySelector<HTMLElement>('.cm-table__add')!.click();
+        await flushPromises();
+        const dom3 = viewOf(editor).dom;
+        expect(dom3.querySelectorAll('.cm-table tr').length).toBe(3);
+
+        const changes = editor.emitted('change') as [string][];
+        const last = changes.at(-1)![0];
+        expect(last).toContain('| 150 000 ₽ | 18 460 ₽ |');
+        expect(last).toContain('|  |  |');
+        // Остальное — байт в байт (CRLF сохранён).
+        expect(last.split('\r\n').length).toBe(DOC.split('\r\n').length + 1);
+        editor.unmount();
+    });
+
     it('«Markdown» — исходник без оформления', async () => {
         const editor = mountEditor(DOC, { mode: 'markdown' });
         await flushPromises();

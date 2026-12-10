@@ -31,6 +31,7 @@ import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
 import FileDialogs from './files/FileDialogs.vue';
 import FileTree from './files/FileTree.vue';
+import { convertFile } from './files/import-files';
 import type { FileDialog, HistoryEntry } from './files/types';
 import { currentIdentity } from './identity';
 import ImportWizard from './import/ImportWizard.vue';
@@ -89,6 +90,12 @@ async function saveAgent(): Promise<void> {
     if (error) sync.notify(error);
     else if (agentConfig.saved)
         sync.notify(`MR !${agentConfig.saved.number} открыт: агент — на утверждении`);
+}
+
+// Личный агент (E-02): сохраняется на этом компьютере, без MR.
+function savePersonalAgent(): void {
+    agentConfig.savePersonal();
+    sync.notify('Личный агент сохранён на этом компьютере');
 }
 
 // Кодовые репозитории (P-37): события раз в 5 минут, правило статусов для моих задач.
@@ -438,13 +445,36 @@ async function submitFile(value: {
     title: string;
     template: string | null;
     folder: boolean;
+    form: { id: string; values: Record<string, string> } | null;
+    file: { name: string; bytes: Uint8Array } | null;
 }): Promise<void> {
     const dialog = fileDialog.value;
     fileDialog.value = null;
     if (!dialog) return;
     if (dialog.kind === 'create' || dialog.kind === 'folder') {
         if (value.folder) await workspace.createFolder(dialog.folder, value.title);
-        else await workspace.create(dialog.folder, value.title, value.template);
+        else if (value.file) {
+            // Импорт (E-06): Word/Excel → Markdown → обычный документ в текущей папке.
+            try {
+                const converted = await convertFile(value.file);
+                await workspace.importDocument(dialog.folder, value.title, converted.markdown);
+                sync.notify(
+                    converted.warning
+                        ? `${value.file.name}: ${converted.warning}`
+                        : `${value.file.name} импортирован`,
+                );
+            } catch (e) {
+                sync.notify(e instanceof Error ? e.message : String(e));
+            }
+        } else if (value.form) {
+            const error = await workspace.createFromTemplate(
+                dialog.folder,
+                value.title,
+                value.form.id,
+                value.form.values,
+            );
+            if (error) sync.notify(error);
+        } else await workspace.create(dialog.folder, value.title, value.template);
     }
     if (dialog.kind === 'rename') await workspace.rename(dialog.node, value.title);
     if (dialog.kind === 'delete') await workspace.remove(dialog.node.path);
@@ -699,8 +729,16 @@ const syncTone = computed<SyncTone>(() => {
             :trial-running="agentConfig.trialRunning"
             :trial-result="agentConfig.trialResult"
             :trial-error="agentConfig.trialError"
+            :personal-mode="agentConfig.personalMode"
+            :personal-list="agentConfig.personalList"
             @select="agentConfig.select"
+            @select-personal="agentConfig.selectPersonal"
             @create="agentConfig.create"
+            @create-form="agentConfig.createFromForm"
+            @create-personal-form="agentConfig.createPersonal"
+            @create-personal-scratch="agentConfig.createPersonalLabel"
+            @save-personal="savePersonalAgent"
+            @remove-personal="agentConfig.removePersonal"
             @trial="agentConfig.trial"
             @save="saveAgent"
         />
@@ -945,6 +983,7 @@ const syncTone = computed<SyncTone>(() => {
                 @save="workspace.save"
                 @open-link="openLink"
                 @command="runCommand"
+                @notice="sync.notify"
             />
             <ArtifactPanel
                 v-if="author.editing"

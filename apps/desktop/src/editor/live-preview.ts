@@ -9,6 +9,7 @@ import {
     WidgetType,
 } from '@codemirror/view';
 import type { SyntaxNode, Tree } from '@lezer/common';
+import { editTable, findTableSpans, type TableOp } from '@pixo/core';
 
 import { ChartWidget, MermaidWidget } from './blocks';
 
@@ -334,36 +335,152 @@ class FrontmatterWidget extends WidgetType {
     }
 }
 
+/** Событие правки таблицы (E-04): виджет посчитал новые строки, редактор применит замену. */
+export const tableEditEvent = 'pixo-table-edit';
+/** Клик мимо ячейки по виджету: курсор — к ближайшему краю таблицы. */
+export const tableCursorEvent = 'pixo-table-cursor';
+
 class TableWidget extends WidgetType {
-    constructor(readonly source: string) {
+    /** Живой элемент: события правки диспатчатся в него (редактор слушает контейнер). */
+    private el: HTMLElement | null = null;
+
+    constructor(
+        readonly source: string,
+        readonly from: number,
+        readonly to: number,
+    ) {
         super();
     }
     override eq(other: TableWidget): boolean {
-        return other.source === this.source;
+        return other.source === this.source && other.from === this.from && other.to === this.to;
     }
+    override ignoreEvent(): boolean {
+        return false;
+    }
+
+    /** Применить операцию из core к таблице-источнику и доложить об этом редактору. */
+    private apply(op: TableOp): void {
+        const span = findTableSpans(this.source)[0];
+        if (!span) return;
+        const next = editTable(span, op);
+        if (!next) return;
+        const event = new CustomEvent(tableEditEvent, {
+            bubbles: true,
+            detail: { from: this.from, to: this.to, lines: next },
+        });
+        this.el?.dispatchEvent(event);
+    }
+
     toDOM(): HTMLElement {
         const wrap = document.createElement('div');
         wrap.className = 'cm-table';
+        this.el = wrap;
+        // Клик по виджету не доходит до редактора: курсор ставим сами — к ближнему краю.
+        wrap.addEventListener('mousedown', (e) => {
+            const box = wrap.getBoundingClientRect();
+            const side = e.clientY < box.top + box.height / 2 ? 'before' : 'after';
+            wrap.dispatchEvent(
+                new CustomEvent(tableCursorEvent, {
+                    bubbles: true,
+                    detail: { from: this.from, to: this.to, side },
+                }),
+            );
+            e.preventDefault();
+        });
+        // Клик по таблице не должен ставить курсор внутрь: виджет тогда скрывается.
+        wrap.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        // Тулбар: добавить строку или столбец в конец таблицы.
+        const bar = document.createElement('div');
+        bar.className = 'cm-table__bar';
+        for (const [label, op] of [
+            [
+                '+ строка',
+                { kind: 'add-row', after: findTableSpans(this.source)[0]?.rows.length ?? 0 },
+            ],
+            [
+                '+ столбец',
+                {
+                    kind: 'add-col',
+                    after: (findTableSpans(this.source)[0]?.header.length ?? 1) - 1,
+                },
+            ],
+        ] as const) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'cm-table__add';
+            button.textContent = label;
+            button.addEventListener('click', () => this.apply(op));
+            bar.appendChild(button);
+        }
+        wrap.appendChild(bar);
+
         const table = document.createElement('table');
-        const rows = this.source.split('\n').filter((line) => line.trim().startsWith('|'));
-        rows.forEach((row, index) => {
-            if (index === 1 && /^\s*\|?[\s:|-]+\|?\s*$/.test(row)) return;
+        const lines = this.source.split('\n');
+        lines.forEach((line, index) => {
+            if (!line.trim().startsWith('|')) return;
+            if (index === 1 && /^\s*\|?[\s:|-]+\|?\s*$/.test(line)) return;
+            const rowIndex = index === 0 ? 0 : index - 1;
             const tr = document.createElement('tr');
-            for (const cell of row
+            const cells = line
                 .trim()
                 .replace(/^\||\|$/g, '')
-                .split('|')) {
+                .split('|');
+            cells.forEach((cell, col) => {
                 const td = document.createElement(index === 0 ? 'th' : 'td');
                 td.textContent = cell.trim();
+                td.className = 'cm-table__cell';
+                // Двойной клик правит ячейку; одиночный отдаётся курсору редактора.
+                td.addEventListener('dblclick', () => {
+                    if (td.firstChild instanceof HTMLInputElement) return;
+                    const input = document.createElement('input');
+                    input.className = 'cm-table__input';
+                    input.value = cell.trim();
+                    td.textContent = '';
+                    td.appendChild(input);
+                    input.focus();
+                    const commit = () => {
+                        if (input.value !== cell.trim())
+                            this.apply({
+                                kind: 'set',
+                                row: rowIndex,
+                                col,
+                                value: input.value.trim(),
+                            });
+                    };
+                    input.addEventListener('blur', commit);
+                    input.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            input.blur();
+                        }
+                        if (e.key === 'Escape') {
+                            input.removeEventListener('blur', commit);
+                            td.textContent = cell.trim();
+                        }
+                    });
+                });
                 tr.appendChild(td);
+            });
+            // Кнопка удаления строки данных — в последней ячейке.
+            if (index > 1) {
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'cm-table__remove';
+                remove.setAttribute('aria-label', `Удалить строку ${index - 1}`);
+                remove.textContent = '×';
+                remove.addEventListener('click', () =>
+                    this.apply({ kind: 'remove-row', row: rowIndex }),
+                );
+                tr.lastElementChild?.appendChild(remove);
             }
             table.appendChild(tr);
         });
         wrap.appendChild(table);
         return wrap;
-    }
-    override ignoreEvent(): boolean {
-        return false;
     }
 }
 
@@ -408,14 +525,13 @@ function blockDecorations(state: EditorState): DecorationSet {
             if (node.name === 'Table') {
                 const from = state.doc.lineAt(node.from).from;
                 const to = state.doc.lineAt(node.to).to;
-                if (!selected(from, to)) {
-                    ranges.push(
-                        Decoration.replace({
-                            widget: new TableWidget(state.doc.sliceString(from, to)),
-                            block: true,
-                        }).range(from, to),
-                    );
-                }
+                // Таблица видна и с курсором внутри: правка ячеек — по двойному клику.
+                ranges.push(
+                    Decoration.replace({
+                        widget: new TableWidget(state.doc.sliceString(from, to), from, to),
+                        block: true,
+                    }).range(from, to),
+                );
                 return false;
             }
             if (node.name === 'FencedCode') {

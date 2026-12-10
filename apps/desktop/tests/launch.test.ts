@@ -15,6 +15,7 @@ import { DEMO_REPLAYS, TauriLauncher } from '../src/agent/launch';
 import { MemoryWorkspace } from '../src/files/workspace-port';
 import { useAgentStore } from '../src/stores/agent';
 import { useLaunchStore } from '../src/stores/launch';
+import { usePersonalAgentsStore } from '../src/stores/personal-agents';
 import { useWorkspaceStore } from '../src/stores/workspace';
 import { saveWorkspaceConfig } from '../src/sync/workspace-config';
 
@@ -119,6 +120,35 @@ describe('запуск агента и очередь предложений', (
         expect(workspace.texts.get('tasks/TASK-0147.md')).toContain('акт]');
         // Повторно принять нельзя.
         expect((await launch.accept(record.id)).count).toBe(0);
+    });
+
+    it('личный агент (E-02): ручной запуск с задачи, очередь и принятие — от имени владельца', async () => {
+        const { launch, memory } = await setup();
+        const personal = usePersonalAgentsStore();
+        personal.save('my-helper', {
+            label: 'Мой помощник',
+            yml: `name: Мой помощник\nenabled: true\ninstructions: agents/my-helper.md\ntriggers:\n  - manual: true\naccess:\n  read:\n    - tasks/**\ntools: [read_task, comment]\npolicy:\n  comment.create: auto\n`,
+            md: '# Мой помощник\n\nОставь короткий комментарий к задаче.\n',
+        });
+        expect(launch.forTask.map((a) => a.name)).toContain('my-helper');
+        expect(launch.forWorkspace.map((a) => a.name)).not.toContain('my-helper');
+
+        // Демо-прогон без заготовленного сценария: агент прочитал задачу и ничего не предложил.
+        const outcome = await launch.start(named(launch.forTask, 'my-helper'), TARGET);
+        expect(outcome.error).toBeNull();
+        expect(outcome.record).toBeNull();
+        const job = (launch.launcher as DemoLauncher).lastJob;
+        expect(job?.login).toBe('margarita-p');
+        expect(job?.prompt).toContain('## Инструкция агента (agents/my-helper.md)');
+        expect(job?.prompt).toContain('Оставь короткий комментарий');
+        expect(job?.files.get('agents/my-helper.yml')).toContain('Мой помощник');
+        expect(memory.writes.size).toBe(0);
+        expect(launch.pending).toEqual([]);
+
+        // Личный агент переживает перезапуск хранилищ; удаление убирает из списков запуска.
+        expect(usePersonalAgentsStore().names).toEqual(['my-helper']);
+        usePersonalAgentsStore().remove('my-helper');
+        expect(launch.forTask.map((a) => a.name)).not.toContain('my-helper');
     });
 
     it('«Отклонить» — без следа, «Вернуть» — снова в очередь; пока работает — отказ', async () => {
