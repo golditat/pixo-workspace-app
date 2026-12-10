@@ -44,14 +44,14 @@ pnpm release:model  # модель смыслового поиска — на з
 OAuth App с включённым device flow, scope `repo`.
 
 Релизы и пилот — [docs/pilot.md](docs/pilot.md). Тег `vX.Y.Z` собирает Windows и Linux в GitHub
-Actions и публикует установщики в GitLab (`pixo_pro/workspace-releases`); macOS собирается со своего
-Mac (`pnpm release:mac`). Автообновление пока выключено — версию ставят вручную из релизов
-(см. «Установка и обновления» ниже).
+Actions и публикует установщики в **Releases этого репозитория**; macOS собирается со своего Mac
+(`pnpm release:mac`) и добавляет их в тот же релиз. Автообновление пока выключено — версию ставят
+вручную из релизов (см. «Установка и обновления» ниже).
 
 ## Установка и обновления (для участников)
 
-Установщики лежат в GitLab-проекте релизов: **Deploy → Releases** в
-`pixo_pro/workspace-releases` (доступ — как у обычного члена команды, без прав maintainer).
+Установщики лежат в **[Releases](https://github.com/golditat/pixo-workspace-app/releases)** этого
+репозитория: последний релиз → Assets (доступ — как у обычного члена команды).
 
 Установка:
 
