@@ -31,6 +31,7 @@ import DocPanel from './files/DocPanel.vue';
 import DocumentView from './files/DocumentView.vue';
 import FileDialogs from './files/FileDialogs.vue';
 import FileTree from './files/FileTree.vue';
+import { convertFile } from './files/import-files';
 import type { FileDialog, HistoryEntry } from './files/types';
 import { currentIdentity } from './identity';
 import ImportWizard from './import/ImportWizard.vue';
@@ -445,13 +446,27 @@ async function submitFile(value: {
     template: string | null;
     folder: boolean;
     form: { id: string; values: Record<string, string> } | null;
+    file: { name: string; bytes: Uint8Array } | null;
 }): Promise<void> {
     const dialog = fileDialog.value;
     fileDialog.value = null;
     if (!dialog) return;
     if (dialog.kind === 'create' || dialog.kind === 'folder') {
         if (value.folder) await workspace.createFolder(dialog.folder, value.title);
-        else if (value.form) {
+        else if (value.file) {
+            // Импорт (E-06): Word/Excel → Markdown → обычный документ в текущей папке.
+            try {
+                const converted = await convertFile(value.file);
+                await workspace.importDocument(dialog.folder, value.title, converted.markdown);
+                sync.notify(
+                    converted.warning
+                        ? `${value.file.name}: ${converted.warning}`
+                        : `${value.file.name} импортирован`,
+                );
+            } catch (e) {
+                sync.notify(e instanceof Error ? e.message : String(e));
+            }
+        } else if (value.form) {
             const error = await workspace.createFromTemplate(
                 dialog.folder,
                 value.title,

@@ -34,6 +34,7 @@
         "@tauri-apps/plugin-updater": "^2.14.1",
         "docx": "^9.16.2",
         "lucide-vue-next": "^0.577.0",
+        "mammoth": "^1.13.1",
         "mermaid": "^12.3.0",
         "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
         "pinia": "^3.0.4",

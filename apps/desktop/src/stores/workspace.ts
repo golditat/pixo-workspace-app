@@ -361,6 +361,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         return plan.path;
     }
 
+    /** Документ из загруженного файла (E-06): готовый Markdown — в репозиторий, файл открыт. */
+    async function importDocument(dir: string, title: string, markdown: string): Promise<string> {
+        if (!port.value) throw new Error('Пространство не подключено');
+        const plan = planCreate(dir, title, paths.value, null);
+        // planCreate даёт канонический frontmatter с названием; тело — конвертация без «# Название».
+        const body = markdown.replace(/^# .*\n/, '').trimStart();
+        const text = plan.text.replace(/\n$/, `\n${body}\n`);
+        await port.value.write(plan.path, text);
+        await changed();
+        select(plan.path);
+        return plan.path;
+    }
+
     /** Новый документ из формы шаблона (E-03): поля → заготовка → канонический файл. */
     async function createFromTemplate(
         dir: string,
@@ -516,6 +529,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         labelOf,
         create,
         createFromTemplate,
+        importDocument,
         createFolder,
         rename,
         move,

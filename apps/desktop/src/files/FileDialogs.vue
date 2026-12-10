@@ -3,6 +3,7 @@ import { DOC_TEMPLATES, type DocTemplate } from '@pixo/core';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 
 import { PxButton, PxChip, PxInput, PxModal, PxSegmented } from '../ui';
+import { IMPORT_ACCEPT } from './import-files';
 import type { FileDialog } from './types';
 
 const { dialog, templates = [] } = defineProps<{
@@ -17,6 +18,8 @@ export interface CreateValue {
     folder: boolean;
     /** Форма-шаблон (E-03): id и значения полей. */
     form: { id: string; values: Record<string, string> } | null;
+    /** Загруженный файл (E-06): имя и байты — конвертация в App. */
+    file: { name: string; bytes: Uint8Array } | null;
 }
 
 const emit = defineEmits<{
@@ -29,6 +32,8 @@ const template = ref<string | null>(null);
 /** Выбранный встроенный шаблон с формой; репозиторные templates/*.md — строка выше. */
 const form = ref<DocTemplate | null>(null);
 const values = ref<Record<string, string>>({});
+/** Выбранный файл для импорта (E-06). */
+const file = ref<{ name: string; bytes: Uint8Array } | null>(null);
 // В диалоге создания: документ или папка (кнопка «+» одна, как на макете).
 const what = ref<'doc' | 'folder'>('doc');
 const input = useTemplateRef<InstanceType<typeof PxInput>>('input');
@@ -47,6 +52,7 @@ watch(
         template.value = null;
         form.value = null;
         values.value = {};
+        file.value = null;
         what.value = next?.kind === 'folder' ? 'folder' : 'doc';
         await nextTick();
         input.value?.focus();
@@ -69,6 +75,21 @@ const heading = computed(() => {
 
 const canSubmit = computed(() => dialog?.kind === 'delete' || title.value.trim() !== '');
 
+async function pickFile(event: Event): Promise<void> {
+    const chosen = (event.target as HTMLInputElement).files?.[0];
+    if (!chosen) return;
+    const bytes = new Uint8Array(await chosen.arrayBuffer());
+    file.value = { name: chosen.name, bytes };
+    if (!title.value.trim())
+        title.value = chosen.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+}
+
+function clearChoices(): void {
+    template.value = null;
+    form.value = null;
+    file.value = null;
+}
+
 const formFields = computed(() => form.value?.fields ?? []);
 
 function templateName(path: string): string {
@@ -89,9 +110,13 @@ function submit(): void {
     const doc = creating && what.value === 'doc';
     emit('submit', {
         title: title.value.trim(),
-        template: doc ? template.value : null,
+        template: doc && !file.value ? template.value : null,
         folder: creating && what.value === 'folder',
-        form: doc && form.value ? { id: form.value.id, values: { ...values.value } } : null,
+        form:
+            doc && !file.value && form.value
+                ? { id: form.value.id, values: { ...values.value } }
+                : null,
+        file: doc ? file.value : null,
     });
 }
 </script>
@@ -121,6 +146,25 @@ function submit(): void {
             >
                 В папке «{{ dialog.folderLabel }}»
             </p>
+            <div
+                v-if="dialog.kind === 'create'"
+                class="file-dialog__upload"
+            >
+                <label class="file-dialog__upload-button">
+                    <input
+                        type="file"
+                        :accept="IMPORT_ACCEPT"
+                        class="file-dialog__upload-input"
+                        @change="pickFile"
+                    />
+                    Загрузить Word или Excel
+                </label>
+                <span
+                    v-if="file"
+                    class="file-dialog__where"
+                    >{{ file.name }}</span
+                >
+            </div>
             <PxInput
                 ref="input"
                 v-model="title"
@@ -134,7 +178,7 @@ function submit(): void {
                 "
             />
             <div
-                v-if="dialog.kind !== 'rename' && what === 'doc'"
+                v-if="dialog.kind !== 'rename' && what === 'doc' && !file"
                 class="file-dialog__templates"
                 role="group"
                 aria-label="Шаблон"
@@ -144,10 +188,7 @@ function submit(): void {
                     <PxChip
                         selectable
                         :selected="template === null && form === null"
-                        @update:selected="
-                            template = null;
-                            form = null;
-                        "
+                        @update:selected="clearChoices()"
                     >
                         Пустой
                     </PxChip>
@@ -308,6 +349,26 @@ function submit(): void {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-8);
+}
+
+.file-dialog__upload {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+}
+
+.file-dialog__upload-button {
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--ink);
+    font: var(--text-small);
+    padding: var(--space-4) var(--space-12);
+    cursor: pointer;
+}
+
+.file-dialog__upload-input {
+    display: none;
 }
 
 .file-dialog__fields {
