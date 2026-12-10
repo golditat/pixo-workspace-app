@@ -191,6 +191,12 @@ impl Repo {
     /// конфиге git стоит `core.autocrlf=true` (так на Windows): файлы данных сверяются байт-в-байт.
     pub fn clone(url: &str, path: &Path, credentials: Option<&GitCredentials>) -> Result<Self> {
         let existed = path.exists();
+        // Папка уже была git-репозиторием (повторное подключение пространства в ту же папку,
+        // прошлый клон, чей конфиг остался) — `origin` там уже есть, и init с origin_url упал бы
+        // с «remote 'origin' already exists». Убираем старый remote: URL пересоздадим своим.
+        if let Ok(previous) = Repository::open(path) {
+            let _ = previous.remote_delete(REMOTE);
+        }
         let mut init = git2::RepositoryInitOptions::new();
         init.initial_head(BRANCH).origin_url(url);
         let repo = Repository::init_opts(path, &init)?;

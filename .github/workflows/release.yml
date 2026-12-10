@@ -67,11 +67,13 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               shell: bash
               run: |
-                  files=$(find bundles -type f \
-                      \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
-                         -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) | sort)
-                  echo "$files"
-                  gh release create "$GITHUB_REF_NAME" \
-                      --title "$GITHUB_REF_NAME" \
-                      --generate-notes \
-                      $files
+                  mapfile -d '' files < <(
+                      find bundles -type f \
+                          \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
+                             -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print0 \
+                      | sort -z
+                  printf '%s\n' "${files[@]}"
+                  # macOS собирают вручную и релиз может уже существовать — тогда добавляем файлы.
+                  gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+                      || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+                  gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
