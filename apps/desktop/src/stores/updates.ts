@@ -7,6 +7,12 @@ import { ref, shallowRef } from 'vue';
 /** Как часто проверять обновления, пока приложение открыто. */
 export const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * Пока обновления выключены: версию ставим вручную из релизов GitLab (см. README «Установка»).
+ * Чтобы вернуть автообновление, достаточно выставить `true`.
+ */
+export const UPDATES_ENABLED = false;
+
 export interface UpdaterApi {
     check: () => Promise<Update | null>;
     relaunch: () => Promise<void>;
@@ -16,6 +22,7 @@ export interface UpdaterApi {
  * Автообновление (НФТ «Платформы»: Tauri updater): проверка при запуске и раз в 6 часов, установка
  * по кнопке и перезапуск. Файлы обновлений подписаны ключом проекта — чужое обновление не встанет.
  * Без сети или без опубликованной версии — тихо, без ошибок в интерфейсе.
+ * Сейчас выключено (`UPDATES_ENABLED = false`) — пока релизы ставим вручную из GitLab.
  */
 export const useUpdatesStore = defineStore('updates', () => {
     let api: UpdaterApi = { check, relaunch };
@@ -37,7 +44,7 @@ export const useUpdatesStore = defineStore('updates', () => {
     }
 
     function start(): void {
-        if (!isTauri() || timer !== null) return;
+        if (!UPDATES_ENABLED || !isTauri() || timer !== null) return;
         void refresh();
         timer = setInterval(() => void refresh(), UPDATE_INTERVAL_MS);
     }

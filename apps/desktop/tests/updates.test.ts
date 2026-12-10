@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 
 describe('автообновление', () => {
-    it('в браузере не проверяет; в приложении — при запуске и раз в 6 часов', async () => {
+    it('пока выключены — не проверяет ни в браузере, ни в приложении', async () => {
         vi.useFakeTimers();
         const store = useUpdatesStore();
         const check = vi.fn(() => Promise.resolve(null));
@@ -37,12 +37,11 @@ describe('автообновление', () => {
         store.start();
         expect(check).not.toHaveBeenCalled();
         tauri.isTauri.mockReturnValue(true);
+        // Обновления пока выключены (UPDATES_ENABLED = false) — не проверяет даже в приложении.
         store.start();
         store.start();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(check).toHaveBeenCalledTimes(1);
-        await vi.advanceTimersByTimeAsync(UPDATE_INTERVAL_MS);
-        expect(check).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(UPDATE_INTERVAL_MS * 3);
+        expect(check).not.toHaveBeenCalled();
         vi.useRealTimers();
     });
 
