@@ -141,3 +141,37 @@ test('переименование документа переписывает �
     expect(await read(page, 'docs/payouts/commission.md')).toContain('[[vyplaty-po-sbp]]');
     expect(await read(page, 'tasks/TASK-0142.md')).toContain('[[vyplaty-po-sbp]]');
 });
+
+test('табличный редактор (E-04): правка ячейки и строка — автосохранение на «диск»', async ({
+    page,
+}) => {
+    await tree(page).getByText('Выплаты', { exact: true }).click();
+    await tree(page).getByText('Расчёт комиссии').click();
+    await expect(page.locator('.cm-table')).toBeVisible();
+    const before = await read(page, 'docs/payouts/commission.md');
+    expect(before).toContain('| 142 000 ₽ | 123 540 ₽ | 120 700 ₽ |');
+
+    // Клик по ячейке → ввод → Enter → автосохранение.
+    await page.locator('.cm-table td').nth(3).dblclick();
+    const input = page.locator('.cm-table__input');
+    await input.fill('130 000 ₽');
+    await input.press('Enter');
+    await expect(page.locator('.cm-table td').nth(3)).toHaveText('130 000 ₽');
+    await expect
+        .poll(() => read(page, 'docs/payouts/commission.md'), { timeout: 5_000 })
+        .toContain('| 130 000 ₽ | 123 540 ₽ | 120 700 ₽ |');
+
+    // «+ строка» и удаление строки.
+    await page.locator('.cm-table__add').first().click();
+    await expect
+        .poll(() => read(page, 'docs/payouts/commission.md'), { timeout: 5_000 })
+        .toContain('|  |  |  |');
+    await page.locator('.cm-table__remove').last().click();
+    await expect
+        .poll(() => read(page, 'docs/payouts/commission.md'), { timeout: 5_000 })
+        .not.toContain('|  |  |  |');
+    // Пайпы соседних строк не пострадали.
+    expect(await read(page, 'docs/payouts/commission.md')).toContain(
+        '| 300 000 ₽ | 261 000 ₽ | 255 000 ₽ |',
+    );
+});
