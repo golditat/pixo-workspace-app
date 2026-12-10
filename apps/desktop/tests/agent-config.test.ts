@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- выдуманные асинхронные реализации интерфейсов */
+import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -175,15 +176,19 @@ describe('настройка агента (экран 8)', () => {
         store.savePersonal();
         expect(usePersonalAgentsStore().names).toEqual(['moi-pomoschnik']);
         const saved = usePersonalAgentsStore().files['moi-pomoschnik'];
+        assert(saved);
         expect(saved.yml).toContain('instructions: agents/moi-pomoschnik.md');
         expect(saved.md).toContain('Оставь короткий комментарий');
 
         // Открыть, поправить, сохранить — файл локальный; MR нет и у правки.
         store.selectPersonal('moi-pomoschnik');
         expect(store.personalMode).toBe(true);
+        assert(store.form);
         store.form = { ...store.form, label: 'Мой помощник 2' };
         store.savePersonal();
-        expect(usePersonalAgentsStore().files['moi-pomoschnik'].label).toBe('Мой помощник 2');
+        const updated = usePersonalAgentsStore().files['moi-pomoschnik'];
+        assert(updated);
+        expect(updated.label).toBe('Мой помощник 2');
 
         store.removePersonal();
         expect(usePersonalAgentsStore().names).toEqual([]);
