@@ -1,7 +1,18 @@
+import { dayMonth, localDate } from '@pixo/core';
 import { expect, type Page, test } from '@playwright/test';
 
 // Спринты (M4) на fixtures/workspace-demo: карточка, burndown, создание, закрытие, сборка.
 // В веб-сборке пользователь — margarita-p (admin).
+
+/** Новый спринт начинается после конца последнего (2026-S23 → 2026-11-27), но не раньше сегодня. */
+function nextSprintDates(): { id: string; start: string; end: string; label: string } {
+    const start = localDate() > '2026-11-27' ? localDate() : '2026-11-27';
+    const end = new Date(`${start}T12:00:00`);
+    end.setDate(end.getDate() + 13);
+    const iso = end.toISOString().slice(0, 10);
+    const year = start.slice(0, 4);
+    return { id: `${year}-S24`, start, end: iso, label: `${dayMonth(start)} — ${dayMonth(iso)}` };
+}
 
 function read(page: Page, path: string) {
     return page.evaluate((file) => window.__pixoWorkspace?.read(file), path);
@@ -51,6 +62,7 @@ test('нельзя начать второй спринт, пока идёт п�
 });
 
 test('новый спринт с доски: даты по length_days, ёмкость по умолчанию', async ({ page }) => {
+    const next = nextSprintDates();
     await page.goto('/');
     await page.getByRole('button', { name: 'Задачи', exact: true }).click();
     await page.getByRole('button', { name: 'Новый спринт' }).click();
@@ -58,11 +70,13 @@ test('новый спринт с доски: даты по length_days, ёмко
     await expect(dialog.getByLabel('Ёмкость, SP')).toHaveValue('20');
     await dialog.getByLabel('Цель').fill('Акты в PDF');
     await dialog.getByRole('button', { name: 'Создать спринт' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Спринт 2026-S24' })).toBeVisible();
-    await expect(page.getByText('27 ноября — 10 декабря')).toBeVisible();
-    const text = await read(page, 'sprints/2026-S24.md');
+    await expect(
+        page.getByRole('heading', { level: 1, name: `Спринт ${next.id}` }),
+    ).toBeVisible();
+    await expect(page.getByText(next.label)).toBeVisible();
+    const text = await read(page, `sprints/${next.id}.md`);
     expect(text).toContain(
-        'start: 2026-11-27\nend: 2026-12-10\ngoal: Акты в PDF\ncapacity_sp: 20\nstatus: planned\n',
+        `start: ${next.start}\nend: ${next.end}\ngoal: Акты в PDF\ncapacity_sp: 20\nstatus: planned\n`,
     );
 });
 

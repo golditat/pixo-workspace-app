@@ -370,10 +370,14 @@ function openNotification(item: AppNotification): void {
     workspace.select(item.open);
 }
 
-// M9: после каждого pull — разбор новых коммитов.
+// После каждого pull — пространство перечитывается (пришли чужие файлы: слитый MR, импорт) и
+// разбираются новые коммиты (M9).
 watch(
     () => sync.state?.lastSyncedAt,
-    () => void notifications.refresh(),
+    async () => {
+        await workspace.load();
+        await notifications.refresh();
+    },
 );
 /** Задача или спринт открыты исходником в редакторе вместо карточки; сбрасывается при смене файла. */
 const taskSource = ref(false);
