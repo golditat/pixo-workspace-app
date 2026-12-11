@@ -160,8 +160,37 @@ test('комментарий — новый файл в comments/<ID>/ и сра
     );
 });
 
-test('исходник задачи — в редакторе, назад — к карточке', async ({ page }) => {
+test('правка задачи: название и описание меняются, разделы целы', async ({ page }) => {
     await openTask(page);
+    const before = (await read(page, 'tasks/TASK-0142.md')) ?? '';
+    await page.getByRole('button', { name: 'Изменить название и описание' }).click();
+    const title = page.locator('#task-title');
+    const description = page.locator('#task-description');
+    await expect(title).toHaveValue('Выплаты исполнителям через СБП');
+    await title.fill('Выплаты через СБП — ревизия');
+    await description.fill('Описание переписано из приложения.');
+    await page.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(
+        'Выплаты через СБП — ревизия',
+    );
+    await expect(page.locator('.task-view__text')).toContainText(
+        'Описание переписано из приложения.',
+    );
+    const after = (await read(page, 'tasks/TASK-0142.md')) ?? '';
+    expect(after).toContain('title: Выплаты через СБП — ревизия');
+    expect(after).toContain('## Критерии приёмки');
+    expect(taskCardCriteria(after)).toEqual(taskCardCriteria(before));
+});
+
+function taskCardCriteria(text: string): string[] {
+    return text
+        .split('## Критерии приёмки')[1]
+        ?.split('\n')
+        .filter((line) => /^\s*[-*]\s+\[/.test(line))
+        .map((line) => line.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, '')) as string[];
+}
+
+test('исходник задачи — в редакторе, назад — к карточке', async ({ page }) => {    await openTask(page);
     await page.getByRole('button', { name: 'Markdown' }).click();
     await expect(page.locator('.cm-content')).toBeVisible();
     await page.getByRole('button', { name: 'Карточка задачи' }).click();

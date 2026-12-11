@@ -901,6 +901,7 @@ const syncTone = computed<SyncTone>(() => {
             @branch="copyBranch"
             @status="task.setStatus"
             @toggle="task.toggle"
+            @edit-task="task.editTask"
             @comment="task.comment"
             @edit="task.editOwn"
             @remove="task.removeOwn"

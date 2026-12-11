@@ -107,6 +107,41 @@ export function setTaskStatus(text: string, status: string, now: number = Date.n
     );
 }
 
+/** Секция `## …` в теле задачи. */
+const HEADING = /^##\s+(.+?)\s*#*\s*$/;
+
+/**
+ * Правка названия и описания (этап 2, по итогам пилота): меняются `title:`, `updated:` и тело
+ * до первого раздела `## …`. Разделы (критерии приёмки и другие) остаются как были.
+ */
+export function setTaskDetails(
+    text: string,
+    details: { title?: string; description?: string },
+    now: number = Date.now(),
+): string {
+    const parsed = parseMarkdown(text);
+    if (!parsed.success) return text;
+    const file = parsed.file;
+    const lines = file.body.split('\n');
+    const firstHeading = lines.findIndex((line) => HEADING.exec(line) !== null);
+    const tail = firstHeading >= 0 ? lines.slice(firstHeading).join('\n') : '';
+    const description = details.description?.trim() ?? '';
+    const body = [description, tail].filter((part) => part !== '').join('\n\n');
+    const title = details.title?.trim();
+    return serializeMarkdown(
+        {
+            ...file,
+            data: {
+                ...file.data,
+                ...(title !== undefined && title !== '' ? { title } : {}),
+                updated: iso(now),
+            },
+            body,
+        },
+        TASK_FIELD_ORDER,
+    );
+}
+
 /** Переключить критерий приёмки по номеру; меняется одна строка тела и `updated:`. */
 export function toggleCriterion(text: string, index: number, now: number = Date.now()): string {
     const parsed = parseMarkdown(text);
