@@ -13,6 +13,7 @@ import {
     editComment,
     parseComment,
     parseMarkdown,
+    setTaskDetails,
     setTaskStatus,
     statusInfo,
     statusSteps,
@@ -239,6 +240,19 @@ export const useTaskStore = defineStore('task', () => {
         if (updated !== text) await workspace.save(file, updated);
     }
 
+    /** Правка названия и описания задачи (этап 2, по итогам пилота). */
+    async function editTask(title: string, description: string): Promise<void> {
+        const file = path.value;
+        const text = workspace.openText;
+        if (!file || text === null) return;
+        const updated = setTaskDetails(
+            text,
+            { title: title.trim(), description: description.trim() },
+            Date.now(),
+        );
+        if (updated !== text) await workspace.save(file, updated);
+    }
+
     async function toggle(index: number): Promise<void> {
         const file = path.value;
         const text = workspace.openText;
@@ -295,6 +309,7 @@ export const useTaskStore = defineStore('task', () => {
         code,
         now,
         setStatus,
+        editTask,
         toggle,
         comment,
         editOwn,

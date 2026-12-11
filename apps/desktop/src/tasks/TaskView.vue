@@ -19,6 +19,7 @@ import {
     GitBranch,
     GitPullRequest,
     Lock,
+    Pencil,
 } from 'lucide-vue-next';
 import { ref } from 'vue';
 
@@ -75,6 +76,7 @@ const emit = defineEmits<{
     toggle: [index: number];
     comment: [body: string, replyTo?: string];
     edit: [path: string, body: string];
+    editTask: [title: string, description: string];
     remove: [path: string];
     open: [path: string];
     openLink: [target: string];
@@ -128,6 +130,22 @@ function sprintText(days: number): string {
     return days === 0
         ? 'Спринт: последний день'
         : `Спринт: ещё ${days} ${plural(days, 'день', 'дня', 'дней')}`;
+}
+
+// Правка названия и описания задачи (этап 2, по итогам пилота): одна форма на всё.
+const editingTask = ref(false);
+const titleDraft = ref('');
+const descriptionDraft = ref('');
+
+function startEditTask(): void {
+    titleDraft.value = card.title ?? '';
+    descriptionDraft.value = card.description ?? '';
+    editingTask.value = true;
+}
+
+function saveTask(): void {
+    emit('editTask', titleDraft.value, descriptionDraft.value);
+    editingTask.value = false;
 }
 </script>
 
@@ -208,7 +226,71 @@ function sprintText(days: number): string {
                         Markdown
                     </PxButton>
                 </div>
-                <h1 class="task-view__title">{{ card.title || 'Без названия' }}</h1>
+                <template v-if="editingTask">
+                    <form
+                        class="task-view__edit"
+                        @submit.prevent="saveTask"
+                    >
+                        <label
+                            class="task-view__edit-label"
+                            for="task-title"
+                        >Название</label>
+                        <input
+                            id="task-title"
+                            v-model="titleDraft"
+                            class="task-view__edit-title"
+                            type="text"
+                            required
+                        />
+                        <label
+                            class="task-view__edit-label"
+                            for="task-description"
+                        >Описание</label>
+                        <textarea
+                            id="task-description"
+                            v-model="descriptionDraft"
+                            class="task-view__edit-description"
+                            rows="6"
+                            placeholder="Что сделать и почему; ссылки на документы в двойных скобках [[…]]"
+                        />
+                        <div class="task-view__edit-actions">
+                            <PxButton
+                                type="submit"
+                                size="sm"
+                            >
+                                Сохранить
+                            </PxButton>
+                            <PxButton
+                                variant="ghost"
+                                size="sm"
+                                @click="editingTask = false"
+                            >
+                                Отмена
+                            </PxButton>
+                        </div>
+                    </form>
+                </template>
+                <template v-else>
+                    <div class="task-view__title-row">
+                        <h1 class="task-view__title">
+                            {{ card.title || 'Без названия' }}
+                        </h1>
+                        <button
+                            type="button"
+                            class="task-view__edit-button"
+                            aria-label="Изменить название и описание"
+                            title="Изменить название и описание"
+                            @click="startEditTask"
+                        >
+                            <Pencil
+                                :size="16"
+                                :stroke-width="1.8"
+                                aria-hidden="true"
+                            />
+                            Изменить
+                        </button>
+                    </div>
+                </template>
                 <ol
                     class="task-view__steps"
                     aria-label="Статус задачи"
@@ -305,7 +387,10 @@ function sprintText(days: number): string {
                 </div>
             </PxCard>
 
-            <PxCard class="task-view__section">
+            <PxCard
+                v-if="!editingTask"
+                class="task-view__section"
+            >
                 <h2 class="task-view__h2">Описание</h2>
                 <p
                     v-if="card.description"
@@ -710,11 +795,73 @@ function sprintText(days: number): string {
     border-radius: var(--radius-8);
 }
 
+.task-view__title-row {
+    display: flex;
+    gap: var(--space-12);
+    align-items: baseline;
+}
+
 .task-view__title {
     margin: 0;
     font: var(--text-detail-title);
     color: var(--ink);
     letter-spacing: var(--tracking-detail-title);
+}
+
+.task-view__edit-button {
+    display: inline-flex;
+    gap: var(--space-4);
+    align-items: center;
+    padding: 0;
+    font: var(--text-caption);
+    font-weight: 700;
+    color: var(--text-muted);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.task-view__edit-button:hover,
+.task-view__edit-button:focus-visible {
+    color: var(--primary);
+}
+
+.task-view__edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+}
+
+.task-view__edit-label {
+    font: var(--text-small);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.task-view__edit-title,
+.task-view__edit-description {
+    padding: var(--space-10) var(--space-12);
+    font: var(--text-body);
+    color: var(--ink);
+    background: var(--surface);
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-12);
+}
+
+.task-view__edit-description {
+    resize: vertical;
+    font-family: inherit;
+}
+
+.task-view__edit-title:focus,
+.task-view__edit-description:focus {
+    border-color: var(--primary);
+    outline: none;
+}
+
+.task-view__edit-actions {
+    display: flex;
+    gap: var(--space-12);
 }
 
 .task-view__steps {

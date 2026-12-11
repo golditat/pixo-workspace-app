@@ -13,6 +13,7 @@ import {
     DEFAULT_STATUSES,
     parseComment,
     parseMarkdown,
+    setTaskDetails,
     setTaskStatus,
     statusSteps,
     taskCard,
@@ -71,6 +72,32 @@ describe('карточка задачи', () => {
         expect(changed).toEqual(['status: in-review', 'updated: 2026-10-29T12:00:00Z']);
         expect(setTaskStatus(TASK, 'in-progress', NOW)).toBe(TASK);
         expect(setTaskStatus('---\na: [\n---\n', 'done')).toBe('---\na: [\n---\n');
+    });
+
+    it('правка деталей: название и описание меняются, разделы остаются', () => {
+        const next = setTaskDetails(
+            TASK,
+            { title: 'Выплаты через SBP (v2)', description: 'Новое описание задачи.' },
+            NOW,
+        );
+        const card = taskCard(next);
+        expect(card.title).toBe('Выплаты через SBP (v2)');
+        expect(card.description).toBe('Новое описание задачи.');
+        expect(card.criteria.map((c) => c.text)).toEqual(
+            taskCard(TASK).criteria.map((c) => c.text),
+        );
+        expect(card.links).toEqual(taskCard(TASK).links);
+        expect(next).toContain('updated: 2026-10-29T12:00:00Z');
+        expect(next).toContain('## Критерии приёмки');
+    });
+
+    it('правка деталей: пустое описание убирает текст, разделы и ссылки целы', () => {
+        const next = setTaskDetails(TASK, { description: '' }, NOW);
+        const card = taskCard(next);
+        expect(card.description).toBe('');
+        expect(card.criteria).toHaveLength(4);
+        expect(card.links).toContain('sbp-spec');
+        expect(setTaskDetails('---\na: [\n---\n', { title: 'x' })).toBe('---\na: [\n---\n');
     });
 
     it('критерий: переключается одна строка тела и updated', () => {
