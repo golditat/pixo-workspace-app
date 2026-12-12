@@ -980,3 +980,19 @@ time_criticality + risk_reduction`. У ICE и своей формулы матр
   latest.json с мерджем платформ), вернём вместе с UPDATES_ENABLED.
 - Зеркало модели поиска (release:model) осталось на GitLab-пакетах — оно необязательное, без
   него приложение качает модель с Hugging Face. GITLAB_RELEASES_TOKEN теперь нужен только для него.
+
+Правки пилота (11.12.2026; пользователь: уведомления не закрываются, история сбоку неудобна,
+дерево не свернуть, вордовские не читаемые):
+
+- sync store: notices — { id, text }, NOTICES_TTL_MS = 10 с; таймер один на всех (clearTimeout
+  при новой порции), notify() и onChange идут через него. App.vue итерирует объекты. Висящие
+  баннеры обновлений (updates.available/error) НЕ авто-закрываются — там кнопка действия.
+- Сворачивание: treeCollapsed/panelCollapsed в App.vue; AppShell получил prop narrow
+  (flex 0 0 auto + паддинг 8); DocPanel — props collapsible + emit collapse, кнопка в шапке
+  панели (PanelRightClose), разворот — узкая кнопка-полоса с History в app__document.
+- Word (buildDocx): document styles — default run Calibri 22 half-pt, spacing after 160/line 276;
+  paragraphStyles override Title (40 half-pt) и Heading1–3 (32/26/24), все INK #1F2937; таблицы —
+  TABLE_BORDERS серые 4pt со всех сторон + inside*, margins 80/120, шапка F2F2F2; код — Courier
+  New 18 half-pt на F5F5F5, spacing after 80. «Не читаемые» были из-за дефолтных стилей docx
+  (нулевой межабзацный отступ, таблицы без рамок).
+- e2e: E-03 «протокол встречи» — created: сегодня (ISO от new Date()), как спринтовый фикс.
