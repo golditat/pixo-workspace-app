@@ -65,13 +65,14 @@ jobs:
             - name: Установщики и файлы обновлений в релиз тега
               env:
                   GH_TOKEN: ${{ github.token }}
+                  GH_HOST: github.com
               shell: bash
               run: |
-                  mapfile -d '' files < <(
-                      find bundles -type f \
-                          \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
-                             -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print0 \
-                      | sort -z
+                  find bundles -type f \
+                      \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' \
+                         -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -print0 \
+                      | sort -z > /tmp/files.list
+                  mapfile -d '' files < /tmp/files.list
                   printf '%s\n' "${files[@]}"
                   # macOS собирают вручную и релиз может уже существовать — тогда добавляем файлы.
                   gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
