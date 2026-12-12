@@ -65,7 +65,7 @@ jobs:
             - name: Установщики и файлы обновлений в релиз тега
               env:
                   GH_TOKEN: ${{ github.token }}
-                  GH_HOST: github.com
+                  GH_REPO: ${{ github.repository }}
               shell: bash
               run: |
                   find bundles -type f \
