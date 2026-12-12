@@ -24,7 +24,8 @@ import * as XLSX from 'xlsx';
 export type { ExportBlock,ExportModel };
 
 function runsOf(block: ExportBlock): TextRun[] {
-    if (block.kind === 'code') return [new TextRun({ text: block.text, font: 'Courier New' })];
+    if (block.kind === 'code')
+        return [new TextRun({ text: block.text, font: 'Courier New', size: 18, color: INK })];
     if (block.kind === 'table') return [];
     if (block.kind === 'meta') return [];
     const runs = block.runs;
@@ -61,8 +62,16 @@ function paragraphsOf(model: ExportModel): (Paragraph | Table)[] {
                 );
                 break;
             case 'para':
-            case 'code':
                 out.push(new Paragraph({ children: runsOf(block) }));
+                break;
+            case 'code':
+                out.push(
+                    new Paragraph({
+                        children: runsOf(block),
+                        shading: { type: 'clear', fill: 'F5F5F5' },
+                        spacing: { after: 80 },
+                    }),
+                );
                 break;
             case 'bullet':
                 out.push(new Paragraph({ bullet: { level: 0 }, children: runsOf(block) }));
@@ -97,46 +106,68 @@ function paragraphsOf(model: ExportModel): (Paragraph | Table)[] {
                     );
                 break;
             case 'table':
-                out.push(
-                    new Table({
-                        width: { size: 100, type: WidthType.PERCENTAGE },
-                        rows: [
-                            new TableRow({
-                                tableHeader: true,
-                                children: block.header.map(
-                                    (cell) =>
-                                        new TableCell({
-                                            children: [
-                                                new Paragraph({
-                                                    children: [
-                                                        new TextRun({ text: cell, bold: true }),
-                                                    ],
-                                                }),
-                                            ],
-                                        }),
-                                ),
-                            }),
-                            ...block.rows.map(
-                                (row) =>
-                                    new TableRow({
-                                        children: row.map(
-                                            (cell) =>
-                                                new TableCell({
-                                                    children: [new Paragraph({ text: cell })],
-                                                }),
-                                        ),
-                                    }),
-                            ),
-                        ],
-                    }),
-                );
+                out.push(tableOf(block));
                 break;
         }
     }
     return out;
 }
 
-/** Документ Word: заголовок из названия, дальше — блоки. */
+/**
+ * Документ Word: заголовок из названия, дальше — блоки.
+ * По итогам пилота («вордовские не читаемые»): базовый шрифт и межабзацные отступы, человеческие
+ * размеры заголовков, рамки и шапка у таблиц, моноширинный код с подложкой.
+ */
+
+const INK = '1F2937';
+
+/** Единые рамки таблицы: серые тонкие линии — без них таблица в Word выглядит текстом. */
+const TABLE_BORDERS = {
+    top: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+    bottom: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+    left: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+    right: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+    insideHorizontal: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+    insideVertical: { style: 'single' as const, size: 4, color: 'BFBFBF' },
+};
+
+const CELL_MARGINS = { top: 80, bottom: 80, left: 120, right: 120 };
+
+function tableOf(block: Extract<ExportBlock, { kind: 'table' }>): Table {
+    return new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        borders: TABLE_BORDERS,
+        margins: CELL_MARGINS,
+        rows: [
+            new TableRow({
+                tableHeader: true,
+                children: block.header.map(
+                    (cell) =>
+                        new TableCell({
+                            shading: { type: 'clear', fill: 'F2F2F2' },
+                            children: [
+                                new Paragraph({
+                                    children: [new TextRun({ text: cell, bold: true })],
+                                }),
+                            ],
+                        }),
+                ),
+            }),
+            ...block.rows.map(
+                (row) =>
+                    new TableRow({
+                        children: row.map(
+                            (cell) =>
+                                new TableCell({
+                                    children: [new Paragraph({ text: cell })],
+                                }),
+                        ),
+                    }),
+            ),
+        ],
+    });
+}
+
 export async function buildDocx(model: ExportModel): Promise<Blob> {
     const section: ISectionOptions = {
         properties: {},
@@ -155,6 +186,50 @@ export async function buildDocx(model: ExportModel): Promise<Blob> {
                     {
                         reference: 'e-ordered',
                         levels: [{ level: 0, format: 'decimal', text: '%1.', alignment: 'start' }],
+                    },
+                ],
+            },
+            styles: {
+                default: {
+                    document: {
+                        run: { font: 'Calibri', size: 22, color: INK },
+                        paragraph: { spacing: { after: 160, line: 276 } },
+                    },
+                },
+                paragraphStyles: [
+                    {
+                        id: 'Title',
+                        name: 'Title',
+                        basedOn: 'Normal',
+                        run: { size: 40, bold: true, color: INK },
+                        paragraph: { spacing: { after: 240 } },
+                    },
+                    {
+                        id: 'Heading1',
+                        name: 'Heading 1',
+                        basedOn: 'Normal',
+                        next: 'Normal',
+                        quickFormat: true,
+                        run: { size: 32, bold: true, color: INK },
+                        paragraph: { spacing: { before: 320, after: 160 } },
+                    },
+                    {
+                        id: 'Heading2',
+                        name: 'Heading 2',
+                        basedOn: 'Normal',
+                        next: 'Normal',
+                        quickFormat: true,
+                        run: { size: 26, bold: true, color: INK },
+                        paragraph: { spacing: { before: 280, after: 140 } },
+                    },
+                    {
+                        id: 'Heading3',
+                        name: 'Heading 3',
+                        basedOn: 'Normal',
+                        next: 'Normal',
+                        quickFormat: true,
+                        run: { size: 24, bold: true, color: INK },
+                        paragraph: { spacing: { before: 240, after: 120 } },
                     },
                 ],
             },

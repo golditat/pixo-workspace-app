@@ -89,6 +89,8 @@ test('создать документ из шаблона в открытой п
 });
 
 test('создать документ из формы шаблона (E-03): протокол встречи', async ({ page }) => {
+    // Дата создания — сегодняшняя (зависит от машины, как в спринтах).
+    const today = new Date().toISOString().slice(0, 10);
     await tree(page).getByText('Выплаты', { exact: true }).click();
     await page.getByRole('button', { name: 'Создать документ' }).click();
     const dialog = page.getByRole('dialog', { name: 'Создать' });
@@ -107,7 +109,7 @@ test('создать документ из формы шаблона (E-03): п�
         window.__pixoWorkspace?.read('docs/payouts/sink-po-vyplatam-10-dekabrya.md'),
     );
     expect(text).toContain('type: minutes');
-    expect(text).toContain('created: 2026-12-10');
+    expect(text).toContain(`created: ${today}`);
     expect(text).toContain('- Мария Смирнова\n- Иван Петров');
     expect(text).toContain('## Решили');
 });
@@ -148,4 +150,16 @@ test('перенести перетаскиванием в другую папк
         .dragTo(tree(page).getByText('ADR', { exact: true }));
     await expect(item(page, /^ADR/)).toHaveAttribute('aria-expanded', 'true');
     await expect(item(page, /^ADR/).getByText('Словарь терминов')).toBeVisible();
+});
+
+test('дерево сворачивается в узкую полосу и разворачивается обратно', async ({ page }) => {
+    const column = page.getByRole('complementary', { name: 'Файлы' });
+    await page
+        .getByRole('button', { name: 'Свернуть дерево файлов' })
+        .click();
+    await expect(tree(page)).toHaveCount(0);
+    await expect(column).toBeVisible();
+
+    await page.getByRole('button', { name: 'Развернуть дерево файлов' }).click();
+    await expect(tree(page)).toBeVisible();
 });

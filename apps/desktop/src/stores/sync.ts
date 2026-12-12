@@ -20,6 +20,8 @@ import { LAST_SYNC_KEY, loadWorkspaceConfig } from '../sync/workspace-config';
 const CLIENT_VERSION = __APP_VERSION__;
 /** Как часто обновлять «N минут назад». */
 const TICK_MS = 30_000;
+/** Уведомления сами закрываются через 10 секунд (по итогам пилота: висели бесконечно). */
+export const NOTICES_TTL_MS = 10_000;
 
 /** Откуда брать git: Tauri с подключённым пространством, демо в браузере или ничего. */
 export function createGit(): GitPort | null {
@@ -66,9 +68,9 @@ export const useSyncStore = defineStore('sync', () => {
                 }),
             },
             onChange: (next) => {
-                // Новые уведомления добавляются к ещё не закрытым.
+                // Новые уведомления добавляются к ещё не закрытым — и тоже закрываются сами.
                 if (next.notices.length > 0 && next.notices !== state.value?.notices) {
-                    notices.value = [...notices.value, ...next.notices];
+                    for (const text of next.notices) notify(text);
                 }
                 state.value = next;
                 if (next.lastSyncedAt !== null)
@@ -95,16 +97,31 @@ export const useSyncStore = defineStore('sync', () => {
 
     const conflicts = computed(() => state.value?.conflicts ?? []);
 
-    /** Уведомления о номерах задач — живут, пока человек их не закроет. */
-    const notices = ref<string[]>([]);
+    /**
+     * Уведомления интерфейса. Закрываются сами через {@linkcode NOTICES_TTL_MS} (по итогам
+     * пилота: висели бесконечно) либо крестиком.
+     */
+    const notices = ref<{ id: number; text: string }[]>([]);
+    let noticeId = 0;
+    let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function scheduleDismiss(): void {
+        if (noticeTimer !== null) clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => {
+            noticeTimer = null;
+            notices.value = [];
+        }, NOTICES_TTL_MS);
+    }
 
     /** Своё уведомление интерфейса (не из синхронизации). */
     function notify(text: string): void {
-        notices.value = [...notices.value, text];
+        noticeId += 1;
+        notices.value = [...notices.value, { id: noticeId, text }];
+        scheduleDismiss();
     }
 
-    function dismissNotice(index: number): void {
-        notices.value = notices.value.filter((_, i) => i !== index);
+    function dismissNotice(id: number): void {
+        notices.value = notices.value.filter((notice) => notice.id !== id);
     }
 
     /** Решить конфликты и сразу синхронизировать. */

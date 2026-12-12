@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ago, type StatusInfo } from '@pixo/core';
-import { FileText, History } from 'lucide-vue-next';
+import { FileText, History, PanelRightClose } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 
 import { PxAvatar, PxBadge, PxCard } from '../ui';
@@ -12,6 +12,7 @@ const {
     history,
     author,
     now = Date.now(),
+    collapsible = false,
 } = defineProps<{
     tasks: { path: string; id: string; title: string; status: StatusInfo }[];
     backlinks: { path: string; label: string }[];
@@ -19,12 +20,15 @@ const {
     // Кто сделал запись истории: имя человека или агента.
     author: (entry: HistoryEntry) => string;
     now?: number;
+    // Кнопка «свернуть панель» — по итогам пилота: история занимала место без права на него.
+    collapsible?: boolean;
 }>();
 
 const emit = defineEmits<{
     open: [path: string];
     compare: [entry: HistoryEntry];
     revert: [entry: HistoryEntry];
+    collapse: [];
 }>();
 
 // Как на макете: три последние записи, остальное — по «Вся история».
@@ -37,6 +41,20 @@ const shown = computed(() => (showAll.value ? history : history.slice(0, 3)));
         class="doc-panel"
         aria-label="Связи документа"
     >
+        <button
+            v-if="collapsible"
+            type="button"
+            class="doc-panel__collapse"
+            title="Свернуть панель"
+            aria-label="Свернуть панель"
+            @click="emit('collapse')"
+        >
+            <PanelRightClose
+                :size="16"
+                :stroke-width="1.8"
+                aria-hidden="true"
+            />
+        </button>
         <PxCard
             v-if="tasks.length > 0"
             class="doc-panel__section"
@@ -141,8 +159,24 @@ const shown = computed(() => (showAll.value ? history : history.slice(0, 3)));
     display: flex;
     flex: 0 0 var(--doc-panel);
     flex-direction: column;
-    gap: var(--space-20);
+    gap: var(--space-12);
     min-width: 0;
+}
+
+.doc-panel__collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0;
+    color: var(--text-muted);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.doc-panel__collapse:hover,
+.doc-panel__collapse:focus-visible {
+    color: var(--primary);
 }
 
 .doc-panel__section {
