@@ -93,7 +93,7 @@ it('команды редактора: задача из выделения, а�
     doc.vm.$emit('openLink', 'нет-такого');
     doc.vm.$emit('openLink', 'sbp-spec');
     await flushPromises();
-    expect([...sync.notices].sort()).toEqual(
+    expect(sync.notices.map((n) => n.text).sort()).toEqual(
         ['Выделите текст будущей задачи — хотя бы три символа', 'Нет файла «нет-такого»'].sort(),
     );
     // «/артефакт» открывает диалог создания (P-39).

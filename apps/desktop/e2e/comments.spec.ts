@@ -161,3 +161,18 @@ test('свой комментарий с упоминанием себя уве�
     await expect(page.getByText(/Синхронизировано/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Уведомления, непрочитанных: 4' })).toBeVisible();
 });
+
+test('панель документа сворачивается и разворачивается', async ({ page }) => {
+    await page.goto('/');
+    const tree = page.getByRole('tree', { name: 'Файлы пространства' });
+    await tree.getByText('Выплаты', { exact: true }).click();
+    await tree.getByText('СБП — спецификация').click();
+    await expect(page.getByRole('complementary', { name: 'Связи документа' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Свернуть панель' }).click();
+    await expect(page.getByRole('complementary', { name: 'Связи документа' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Развернуть историю и связи' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Развернуть историю и связи' }).click();
+    await expect(page.getByRole('complementary', { name: 'Связи документа' })).toBeVisible();
+});

@@ -12,7 +12,14 @@ import {
     type SlashCommand,
     type TreeNode,
 } from '@pixo/core';
-import { ChevronLeft, FileCode, FileText } from 'lucide-vue-next';
+import {
+    ChevronLeft,
+    FileCode,
+    FileText,
+    History,
+    PanelLeftClose,
+    PanelLeftOpen,
+} from 'lucide-vue-next';
 import { getActivePinia } from 'pinia';
 import { computed, createApp, nextTick, onMounted, ref, watch } from 'vue';
 
@@ -388,6 +395,10 @@ watch(
 );
 /** Задача или спринт открыты исходником в редакторе вместо карточки; сбрасывается при смене файла. */
 const taskSource = ref(false);
+
+// Сворачивание колонок (по итогам пилота: дерево и история версий не сворачивались).
+const treeCollapsed = ref(false);
+const panelCollapsed = ref(false);
 watch(
     () => workspace.selected,
     () => (taskSource.value = false),
@@ -588,7 +599,7 @@ const syncTone = computed<SyncTone>(() => {
 </script>
 
 <template>
-    <AppShell>
+    <AppShell :narrow="treeCollapsed">
         <template #rail>
             <AppRail
                 v-model:active="section"
@@ -606,7 +617,28 @@ const syncTone = computed<SyncTone>(() => {
             v-else-if="workspace.port && section === 'docs'"
             #sidebar
         >
+            <button
+                type="button"
+                class="app__collapse"
+                :title="treeCollapsed ? 'Развернуть дерево файлов' : 'Свернуть дерево файлов'"
+                :aria-label="treeCollapsed ? 'Развернуть дерево файлов' : 'Свернуть дерево файлов'"
+                @click="treeCollapsed = !treeCollapsed"
+            >
+                <PanelLeftOpen
+                    v-if="treeCollapsed"
+                    :size="16"
+                    :stroke-width="1.8"
+                    aria-hidden="true"
+                />
+                <PanelLeftClose
+                    v-else
+                    :size="16"
+                    :stroke-width="1.8"
+                    aria-hidden="true"
+                />
+            </button>
             <FileTree
+                v-if="!treeCollapsed"
                 v-model:show-all="workspace.showAll"
                 :name="workspace.name"
                 :tree="workspace.tree"
@@ -702,13 +734,13 @@ const syncTone = computed<SyncTone>(() => {
                 {{ updates.error }}
             </PxBanner>
             <PxBanner
-                v-for="(notice, index) in sync.notices"
-                :key="`${index}-${notice}`"
-                :tone="notice.startsWith('Номер') ? 'warning' : 'info'"
+                v-for="notice in sync.notices"
+                :key="notice.id"
+                :tone="notice.text.startsWith('Номер') ? 'warning' : 'info'"
                 closable
-                @close="sync.dismissNotice(index)"
+                @close="sync.dismissNotice(notice.id)"
             >
-                {{ notice }}
+                {{ notice.text }}
             </PxBanner>
         </div>
         <AgentConfigView
@@ -992,12 +1024,28 @@ const syncTone = computed<SyncTone>(() => {
                 :path="author.editing"
                 @notify="sync.notify"
             />
+            <button
+                v-if="panelCollapsed"
+                type="button"
+                class="app__collapse"
+                title="Развернуть историю и связи"
+                aria-label="Развернуть историю и связи"
+                @click="panelCollapsed = false"
+            >
+                <History
+                    :size="16"
+                    :stroke-width="1.8"
+                    aria-hidden="true"
+                />
+            </button>
             <DocPanel
                 v-else
                 :tasks="workspace.linkedTasks"
                 :backlinks="workspace.backlinkItems"
                 :history="workspace.history"
                 :author="workspace.historyAuthor"
+                collapsible
+                @collapse="panelCollapsed = true"
                 @open="workspace.select"
                 @compare="compare"
                 @revert="workspace.revert"
@@ -1121,5 +1169,25 @@ const syncTone = computed<SyncTone>(() => {
     flex-direction: column;
     gap: var(--space-12);
     margin-bottom: var(--space-24);
+}
+
+.app__collapse {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    margin-bottom: var(--space-8);
+    color: var(--text-muted);
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-8);
+}
+
+.app__collapse:hover,
+.app__collapse:focus-visible {
+    color: var(--primary);
+    background: var(--surface-subtle);
 }
 </style>

@@ -113,8 +113,8 @@ describe('уведомления о номерах', () => {
         );
         store.start(git);
         await store.sync();
-        expect(store.notices).toEqual(['Новая задача получила номер TASK-0143']);
-        store.dismissNotice(0);
+        expect(store.notices.map((n) => n.text)).toEqual(['Новая задача получила номер TASK-0143']);
+        store.dismissNotice(store.notices[0]?.id ?? 0);
         expect(store.notices).toEqual([]);
     });
 });
