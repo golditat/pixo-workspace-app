@@ -29,6 +29,8 @@ export interface TaskCard {
     status: string;
     assignee: string | null;
     epic: string | null;
+    /** Задача-родитель, если это подзадача: id вида `TASK-0142`. */
+    parent: string | null;
     sprint: string | null;
     estimate: number | null;
     due: string | null;
@@ -80,6 +82,7 @@ export function taskCard(text: string): TaskCard {
         status: str(data.status) ?? 'backlog',
         assignee: str(data.assignee),
         epic: str(data.epic),
+        parent: str(data.parent),
         sprint: str(data.sprint),
         estimate: typeof data.estimate === 'number' ? data.estimate : null,
         due: str(data.due),
@@ -165,6 +168,51 @@ export function toggleCriterion(text: string, index: number, now: number = Date.
         );
     }
     return text;
+}
+
+/**
+ * Правка свойств задачи (этап 2, по итогам пилота): исполнитель, эпик, родитель, спринт,
+ * оценка, срок, теги, блокеры. `null` — убрать поле; массивы — заменить целиком. Меняются
+ * перечисленные поля и `updated:`, тело не трогается.
+ */
+export interface TaskProps {
+    type?: string;
+    assignee?: string | null;
+    epic?: string | null;
+    parent?: string | null;
+    sprint?: string | null;
+    estimate?: number | null;
+    due?: string | null;
+    blockedBy?: string[] | null;
+    tags?: string[] | null;
+}
+
+const PROP_KEYS = {
+    type: 'type',
+    assignee: 'assignee',
+    epic: 'epic',
+    parent: 'parent',
+    sprint: 'sprint',
+    estimate: 'estimate',
+    due: 'due',
+    blockedBy: 'blocked_by',
+    tags: 'tags',
+} as const;
+
+export function setTaskProps(text: string, props: TaskProps, now: number = Date.now()): string {
+    const parsed = parseMarkdown(text);
+    if (!parsed.success) return text;
+    const data: Record<string, unknown> = { ...parsed.file.data };
+    for (const [prop, key] of Object.entries(PROP_KEYS)) {
+        const value = props[prop as keyof TaskProps];
+        if (value === undefined) continue;
+        if (value === null || (Array.isArray(value) && value.length === 0)) delete data[key];
+        else data[key] = value;
+    }
+    return serializeMarkdown(
+        { ...parsed.file, data: { ...data, updated: iso(now) } },
+        TASK_FIELD_ORDER,
+    );
 }
 
 /** Куда можно перевести задачу: `transitions` из workspace.yml, нет ключа — в любой статус. */
