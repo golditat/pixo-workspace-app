@@ -1,0 +1,11 @@
+login: maria-smirnova
+timezone: Europe/Kaliningrad
+week:
+    mon: [['10:00', '14:00']]
+    tue: [['10:00', '14:00']]
+    wed: [['10:00', '14:00']]
+    thu: [['10:00', '14:00']]
+    fri: [['10:00', '14:00']]
+    sat: [['10:00', '14:00']]
+    sun: [['10:00', '14:00']]
+exceptions: {}
