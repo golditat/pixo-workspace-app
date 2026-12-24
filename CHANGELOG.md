@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- libgit2 (clone/fetch/push) тоже шлёт `PixoWorkspace/<версия>` вместо `libgit2/1.x` —
+  Cloudflare на gitlab.com мог резать и git-операции тем же челленджем (403 «Just a moment…»
+  оставался даже после фикса HTTP-API).
+
 ## [0.1.2] — 2026-12-24
 
 ### Fixed
