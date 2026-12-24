@@ -12,7 +12,7 @@ concurrency:
 jobs:
     checks:
         name: Lint, typecheck, test
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-22.04
         steps:
             - uses: actions/checkout@v5
             - uses: pnpm/action-setup@v4
@@ -33,7 +33,7 @@ jobs:
     e2e:
         name: E2E (Playwright)
         needs: checks
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-22.04
         steps:
             - uses: actions/checkout@v5
             - uses: pnpm/action-setup@v4
