@@ -31,6 +31,7 @@ import ArtifactPanel from './artifacts/ArtifactPanel.vue';
 import AskPanel from './ask/AskPanel.vue';
 import BacklogView from './backlog/BacklogView.vue';
 import BoardView from './board/BoardView.vue';
+import CalendarView from './calendar/CalendarView.vue';
 import ConnectView from './connect/ConnectView.vue';
 import type { ArtifactMount } from './editor/live-preview';
 import CompareDialog from './files/CompareDialog.vue';
@@ -842,6 +843,9 @@ const syncTone = computed<SyncTone>(() => {
                 />
             </template>
         </BoardView>
+        <CalendarView
+            v-else-if="workspace.port && section === 'calendar'"
+        />
         <ProposalsView
             v-else-if="workspace.port && section === 'agents'"
             :proposals="launch.proposals"

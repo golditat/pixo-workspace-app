@@ -62,14 +62,15 @@ describe('дерево workspace-demo', () => {
             'sprints',
             'templates',
         ]);
-        expect(all.slice(4, 9).map((n) => n.path)).toEqual([
+        expect(all.slice(4, 10).map((n) => n.path)).toEqual([
             '.gitlab',
             '.pixo',
             'agents',
+            'availability',
             'comments',
             'views',
         ]);
-        expect(new Set(all.slice(9).map((n) => n.path))).toEqual(
+        expect(new Set(all.slice(10).map((n) => n.path))).toEqual(
             new Set(['.aiignore', '.gitlab-ci.yml', 'access.yml', 'CLAUDE.md', 'workspace.yml']),
         );
         expect(all.find((n) => n.path === 'agents')?.hidden).toBe(true);
