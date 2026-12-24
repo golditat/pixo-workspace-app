@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-12-24
+
 ### Fixed
 
 - 403 «Just a moment…» при подключении пространства: gitlab.com за Cloudflare отдавал
