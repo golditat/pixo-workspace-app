@@ -74,11 +74,7 @@ pub fn open_merge_request(
     project: &str,
     draft: &MergeRequestDraft,
 ) -> Result<MergeRequest> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into();
+    let agent: ureq::Agent = api_agent();
     let mut response = match kind {
         HostKind::Gitlab => {
             let encoded = project.replace('/', "%2F");
@@ -208,6 +204,21 @@ pub fn allowed_endpoint(method: &str, endpoint: &str, own_project: &str) -> bool
 }
 
 /// Вызов API GitLab: ответ — JSON как есть. Ошибка хостинга — `Error::Http` со статусом.
+/// HTTP-клиент для API хостинга. Свой User-Agent обязателен: gitlab.com за Cloudflare,
+/// дефолтный `ureq/…` считает ботом и отдаёт челлендж «Just a moment…» вместо JSON.
+pub fn api_agent() -> ureq::Agent {
+    let version = env!("CARGO_PKG_VERSION");
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(30)))
+        .user_agent(format!(
+            "PixoWorkspace/{version} (+https://github.com/golditat/pixo-workspace-app)"
+        ))
+        .build()
+        .into()
+}
+
+/// Вызов API GitLab: ответ — JSON как есть. Ошибка хостинга — `Error::Http` со статусом.
 pub fn gitlab_call(
     api: &str,
     token: &Secret,
@@ -215,11 +226,7 @@ pub fn gitlab_call(
     endpoint: &str,
     body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into();
+    let agent: ureq::Agent = api_agent();
     let url = format!("{api}{endpoint}");
     let auth = format!("Bearer {}", token.expose());
     let mut response = match (method, body) {

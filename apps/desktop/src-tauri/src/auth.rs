@@ -164,11 +164,8 @@ pub struct DeviceFlow<'a> {
 
 impl<'a> DeviceFlow<'a> {
     pub fn new(provider: Provider, store: &'a dyn TokenStore) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+        // Свой User-Agent — gitlab.com за Cloudflare: дефолтный `ureq/…` ловит челлендж.
+        let agent = crate::hosting::api_agent();
         Self {
             provider,
             store,
