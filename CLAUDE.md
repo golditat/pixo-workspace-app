@@ -1021,3 +1021,11 @@ time_criticality + risk_reduction`. У ICE и своей формулы матр
   дерева («Показать всё») дополнил новой папкой.
 - Грабли e2e: playwright reuseExistingServer подхватил долго живущий vite без новых фикстур —
   «файлы есть в glob, но парсер их не видел»; лечится kill старого сервера на :1420.
+
+403 «Just a moment…» на GitLab (24.12.2026; у разработчика падало подключение):
+
+- gitlab.com за Cloudflare: запросы ureq с дефолтным User-Agent Cloudflare считает ботами и
+  отвечает 403 HTML-челленджем вместо JSON — приложение показывало «403 /user: <!DOCTYPE html>…».
+- Фикс: общий `hosting::api_agent()` — `user_agent: PixoWorkspace/{CARGO_PKG_VERSION} (+repo URL)`;
+  используют и `gitlab_call`, и device flow в auth.rs. Если Cloudflare снова начнёт резать —
+  следующий шаг уже не UA, а IP/VPN разработчика.

@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 403 «Just a moment…» при подключении пространства: gitlab.com за Cloudflare отдавал
+  челлендж вместо JSON на запросы HTTP-клиента с дефолтным User-Agent. Все вызовы API
+  (вход, проекты, MR) теперь идут с `PixoWorkspace/<версия>`; device-flow и `gitlab_call`
+  используют один клиент.
+
 ### Added
 
 - Гайд для команды по началу работы: `docs/getting-started.md` — установка, подключение
