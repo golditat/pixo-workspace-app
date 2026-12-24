@@ -14,6 +14,7 @@ import {
     parseComment,
     parseMarkdown,
     setTaskDetails,
+    setTaskProps,
     setTaskStatus,
     statusSteps,
     taskCard,
@@ -98,6 +99,35 @@ describe('карточка задачи', () => {
         expect(card.criteria).toHaveLength(4);
         expect(card.links).toContain('sbp-spec');
         expect(setTaskDetails('---\na: [\n---\n', { title: 'x' })).toBe('---\na: [\n---\n');
+    });
+
+    it('свойства: назначение, спринт и подзадача ставятся', () => {
+        const next = setTaskProps(
+            TASK,
+            { assignee: 'maria-smirnova', sprint: '2026-S23', parent: 'TASK-0139' },
+            NOW,
+        );
+        const card = taskCard(next);
+        expect(card.assignee).toBe('maria-smirnova');
+        expect(card.sprint).toBe('2026-S23');
+        expect(card.parent).toBe('TASK-0139');
+        expect(next).toContain('updated: 2026-10-29T12:00:00Z');
+        expect(next).toContain('## Критерии приёмки');
+    });
+
+    it('свойства: null убирает поле, теги и блокеры заменяются целиком', () => {
+        const next = setTaskProps(
+            TASK,
+            { epic: null, estimate: 3, tags: ['выплаты', 'срочно'], blockedBy: [] },
+            NOW,
+        );
+        const card = taskCard(next);
+        expect(card.epic).toBeNull();
+        expect(card.estimate).toBe(3);
+        expect(card.tags).toEqual(['выплаты', 'срочно']);
+        expect(card.blockedBy).toEqual([]);
+        expect(next).not.toContain('epic:');
+        expect(setTaskProps('---\na: [\n---\n', { assignee: null })).toBe('---\na: [\n---\n');
     });
 
     it('критерий: переключается одна строка тела и updated', () => {

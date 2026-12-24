@@ -198,3 +198,30 @@ test('исходник задачи — в редакторе, назад — к
         'Выплаты исполнителям через СБП',
     );
 });
+
+test('свойства: исполнитель, спринт и подзадача меняются из панели', async ({ page }) => {
+    await openTask(page);
+    const before = (await read(page, 'tasks/TASK-0142.md')) ?? '';
+    await page
+        .getByRole('complementary', { name: 'Свойства задачи' })
+        .getByRole('button', { name: 'Изменить' })
+        .click();
+    await page.locator('.task-view__props-form').getByLabel('Исполнитель').selectOption('maria-smirnova');
+    await page
+        .locator('.task-view__props-form')
+        .getByLabel('Спринт')
+        .selectOption({ label: '2026-S22' });
+    await page
+        .locator('.task-view__props-form')
+        .getByLabel('Часть задачи (подзадача)')
+        .selectOption({ index: 1 });
+    await page.locator('.task-view__props-form').getByRole('button', { name: 'Сохранить' }).click();
+    await expect(page.locator('.task-view__list')).toContainText('maria-smirnova');
+    const after = (await read(page, 'tasks/TASK-0142.md')) ?? '';
+    expect(after).toContain('assignee: maria-smirnova');
+    expect(after).toMatch(/parent: TASK-\d+/);
+    expect(after).toContain('## Критерии приёмки');
+    const changed = before.split('\n').filter((line, i) => line !== after.split('\n')[i]);
+    // Поля могут переупорядочиться по TASK_FIELD_ORDER — проверяем, что менялись только поля.
+    expect(changed.filter((line) => !/^[a-z_]+:/.test(line))).toEqual([]);
+});

@@ -14,6 +14,7 @@ import {
     parseComment,
     parseMarkdown,
     setTaskDetails,
+    setTaskProps,
     setTaskStatus,
     statusInfo,
     statusSteps,
@@ -260,6 +261,63 @@ export const useTaskStore = defineStore('task', () => {
         await workspace.save(file, toggleCriterion(text, index));
     }
 
+    /**
+     * Правка свойств: исполнитель, эпик, родитель (подзадача), спринт, оценка, срок, теги,
+     * блокеры. payload — как TaskProps из @pixo/core.
+     */
+    async function editProps(props: {
+        type?: string;
+        assignee?: string | null;
+        epic?: string | null;
+        parent?: string | null;
+        sprint?: string | null;
+        estimate?: number | null;
+        due?: string | null;
+        blockedBy?: string[] | null;
+        tags?: string[] | null;
+    }): Promise<void> {
+        const file = path.value;
+        const text = workspace.openText;
+        if (!file || text === null) return;
+        const updated = setTaskProps(text, props, Date.now());
+        if (updated !== text) await workspace.save(file, updated);
+    }
+
+    /** Все задачи пространства для селектов правки: id → «id · название». Без текущей. */
+    const taskOptions = computed(() =>
+        [...workspace.texts]
+            .filter(([file]) => /^tasks\/[^/]+\.md$/.test(file))
+            .map(([file, text]) => {
+                const id = /^id:\s*(.+)$/m.exec(text)?.[1]?.trim() ?? '';
+                const title = /^title:\s*(.+)$/m.exec(text)?.[1]?.trim() ?? '';
+                return { id, path: file, label: title ? `${id} · ${title}` : id };
+            })
+            .filter((option) => option.id !== '' && option.path !== path.value)
+            .sort((a, b) => a.label.localeCompare(b.label)),
+    );
+
+    /** Существующие эпики пространства — для селекта правки. */
+    const epics = computed(() => {
+        const found = new Set<string>();
+        for (const [, text] of workspace.texts) {
+            const epic = /^epic:\s*(.+)$/m.exec(text)?.[1]?.trim();
+            if (epic) found.add(epic);
+        }
+        return [...found].sort();
+    });
+
+    /** Спринты пространства: id из пути файла + название из текста. */
+    const sprints = computed(() =>
+        [...workspace.texts]
+            .filter(([file]) => /^sprints\/[^/]+\.md$/.test(file))
+            .map(([file, text]) => {
+                const id = file.slice('sprints/'.length, -'.md'.length);
+                const title = /^title:\s*(.+)$/m.exec(text)?.[1]?.trim();
+                return { id, label: title ? `${id} · ${title}` : id };
+            })
+            .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+
     /** Комментарий или ответ — новый файл в `comments/<ID>/`, никогда не правка чужого (M3). */
     async function comment(body: string, replyTo?: string): Promise<void> {
         if (!target.value || !body.trim()) return;
@@ -310,6 +368,10 @@ export const useTaskStore = defineStore('task', () => {
         now,
         setStatus,
         editTask,
+        editProps,
+        taskOptions,
+        epics,
+        sprints,
         toggle,
         comment,
         editOwn,

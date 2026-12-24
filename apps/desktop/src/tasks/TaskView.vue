@@ -21,7 +21,7 @@ import {
     Lock,
     Pencil,
 } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { PxAvatar, PxBadge, PxButton, PxCard, PxPopover, PxSpinner } from '../ui';
 import CommentEditor from './CommentEditor.vue';
@@ -47,6 +47,9 @@ const {
     agents = [],
     agentRunning = null,
     code = null,
+    taskOptions = [],
+    epics = [],
+    sprints = [],
 } = defineProps<{
     card: TaskCard;
     label: string;
@@ -69,6 +72,10 @@ const {
     agentRunning?: string | null;
     // Код задачи (P-37): последний MR и команда для ветки.
     code?: TaskCodeView | null;
+    // Для правки свойств: задачи (родитель/блокер), эпики и спринты пространства.
+    taskOptions?: readonly { id: string; path: string; label: string }[];
+    epics?: readonly string[];
+    sprints?: readonly { id: string; label: string }[];
 }>();
 
 const emit = defineEmits<{
@@ -77,6 +84,17 @@ const emit = defineEmits<{
     comment: [body: string, replyTo?: string];
     edit: [path: string, body: string];
     editTask: [title: string, description: string];
+    editProps: [props: {
+        type?: string;
+        assignee?: string | null;
+        epic?: string | null;
+        parent?: string | null;
+        sprint?: string | null;
+        estimate?: number | null;
+        due?: string | null;
+        blockedBy?: string[] | null;
+        tags?: string[] | null;
+    }];
     remove: [path: string];
     open: [path: string];
     openLink: [target: string];
@@ -147,6 +165,66 @@ function saveTask(): void {
     emit('editTask', titleDraft.value, descriptionDraft.value);
     editingTask.value = false;
 }
+
+// Правка свойств (этап 2): одна форма на все поля панели «Свойства».
+const editingProps = ref(false);
+const propsDraft = ref<{
+    type: string;
+    assignee: string;
+    epic: string;
+    parent: string;
+    sprint: string;
+    estimate: string;
+    due: string;
+    tags: string;
+    blockedBy: string[];
+}>({ type: '', assignee: '', epic: '', parent: '', sprint: '', estimate: '', due: '', tags: '', blockedBy: [] });
+
+function startEditProps(): void {
+    propsDraft.value = {
+        type: card.type,
+        assignee: card.assignee ?? '',
+        epic: card.epic ?? '',
+        parent: card.parent ?? '',
+        sprint: card.sprint ?? '',
+        estimate: card.estimate === null ? '' : String(card.estimate),
+        due: card.due ?? '',
+        tags: card.tags.join(', '),
+        blockedBy: [...card.blockedBy],
+    };
+    editingProps.value = true;
+}
+
+function toggleBlockerDraft(id: string): void {
+    const list = propsDraft.value.blockedBy;
+    propsDraft.value.blockedBy = list.includes(id)
+        ? list.filter((item) => item !== id)
+        : [...list, id];
+}
+
+function saveProps(): void {
+    const estimate = propsDraft.value.estimate.trim();
+    emit('editProps', {
+        type: propsDraft.value.type,
+        assignee: propsDraft.value.assignee || null,
+        epic: propsDraft.value.epic || null,
+        parent: propsDraft.value.parent || null,
+        sprint: propsDraft.value.sprint || null,
+        estimate: estimate === '' ? null : Number(estimate),
+        due: propsDraft.value.due || null,
+        blockedBy: propsDraft.value.blockedBy,
+        tags: propsDraft.value.tags
+            .split(',')
+            .map((tag) => tag.trim())
+            .filter((tag) => tag !== ''),
+    });
+    editingProps.value = false;
+}
+
+/** Родитель текущей задачи: карточка, если она в пространстве. */
+const parentCard = computed(() =>
+    card.parent ? taskOptions.find((option) => option.id === card.parent) ?? null : null,
+);
 </script>
 
 <template>
@@ -603,8 +681,183 @@ function saveTask(): void {
             aria-label="Свойства задачи"
         >
             <PxCard class="task-view__props">
-                <h2 class="task-view__h4">Свойства</h2>
-                <dl class="task-view__list">
+                <div class="task-view__props-head">
+                    <h2 class="task-view__h4">Свойства</h2>
+                    <button
+                        v-if="!editingProps"
+                        type="button"
+                        class="task-view__edit-button"
+                        @click="startEditProps"
+                    >
+                        <Pencil
+                            :size="14"
+                            :stroke-width="1.8"
+                            aria-hidden="true"
+                        />
+                        Изменить
+                    </button>
+                </div>
+                <form
+                    v-if="editingProps"
+                    class="task-view__props-form"
+                    @submit.prevent="saveProps"
+                >
+                    <label class="task-view__field">
+                        Тип
+                        <select
+                            v-model="propsDraft.type"
+                            class="task-view__field-input"
+                        >
+                            <option value="feature">фича</option>
+                            <option value="bug">баг</option>
+                            <option value="chore">техдолг</option>
+                        </select>
+                    </label>
+                    <label class="task-view__field">
+                        Исполнитель
+                        <select
+                            v-model="propsDraft.assignee"
+                            class="task-view__field-input"
+                        >
+                            <option value="">—</option>
+                            <option
+                                v-for="member in members"
+                                :key="member.login"
+                                :value="member.login"
+                            >
+                                {{ member.login }}
+                            </option>
+                        </select>
+                    </label>
+                    <label class="task-view__field">
+                        Эпик
+                        <select
+                            v-model="propsDraft.epic"
+                            class="task-view__field-input"
+                        >
+                            <option value="">—</option>
+                            <option
+                                v-for="option in epics"
+                                :key="option"
+                                :value="option"
+                            >
+                                {{ option }}
+                            </option>
+                            <option
+                                v-if="propsDraft.epic && !epics.includes(propsDraft.epic)"
+                                :value="propsDraft.epic"
+                            >
+                                {{ propsDraft.epic }}
+                            </option>
+                        </select>
+                    </label>
+                    <label class="task-view__field">
+                        Часть задачи (подзадача)
+                        <select
+                            v-model="propsDraft.parent"
+                            class="task-view__field-input"
+                        >
+                            <option value="">— самостоятельная</option>
+                            <option
+                                v-for="option in taskOptions"
+                                :key="option.id"
+                                :value="option.id"
+                            >
+                                {{ option.label }}
+                            </option>
+                        </select>
+                    </label>
+                    <label class="task-view__field">
+                        Спринт
+                        <select
+                            v-model="propsDraft.sprint"
+                            class="task-view__field-input"
+                        >
+                            <option value="">—</option>
+                            <option
+                                v-for="option in sprints"
+                                :key="option.id"
+                                :value="option.id"
+                            >
+                                {{ option.label }}
+                            </option>
+                            <option
+                                v-if="propsDraft.sprint && !sprints.some((s) => s.id === propsDraft.sprint)"
+                                :value="propsDraft.sprint"
+                            >
+                                {{ propsDraft.sprint }}
+                            </option>
+                        </select>
+                    </label>
+                    <label class="task-view__field">
+                        Оценка (SP)
+                        <input
+                            v-model="propsDraft.estimate"
+                            class="task-view__field-input"
+                            type="number"
+                            min="0"
+                            step="1"
+                        />
+                    </label>
+                    <label class="task-view__field">
+                        Срок
+                        <input
+                            v-model="propsDraft.due"
+                            class="task-view__field-input"
+                            type="date"
+                        />
+                    </label>
+                    <label class="task-view__field">
+                        Теги (через запятую)
+                        <input
+                            v-model="propsDraft.tags"
+                            class="task-view__field-input"
+                            type="text"
+                            placeholder="выплаты, срочно"
+                        />
+                    </label>
+                    <fieldset
+                        v-if="taskOptions.length > 0"
+                        class="task-view__field"
+                    >
+                        <legend>Блокируется задачами</legend>
+                        <label
+                            v-for="option in taskOptions"
+                            :key="option.id"
+                            class="task-view__field-check"
+                        >
+                            <input
+                                type="checkbox"
+                                :checked="propsDraft.blockedBy.includes(option.id)"
+                                @change="toggleBlockerDraft(option.id)"
+                            />
+                            {{ option.label }}
+                        </label>
+                    </fieldset>
+                    <div class="task-view__edit-actions">
+                        <PxButton
+                            type="submit"
+                            size="sm"
+                        >
+                            Сохранить
+                        </PxButton>
+                        <PxButton
+                            variant="ghost"
+                            size="sm"
+                            @click="editingProps = false"
+                        >
+                            Отмена
+                        </PxButton>
+                    </div>
+                </form>
+                <dl
+                    v-else
+                    class="task-view__list"
+                >
+                    <div class="task-view__prop">
+                        <dt>Тип</dt>
+                        <dd>{{ TASK_TYPE_LABELS[card.type] ?? card.type }}</dd>
+                    </div>
                     <div class="task-view__prop">
                         <dt>Исполнитель</dt>
                         <dd>
@@ -621,6 +874,20 @@ function saveTask(): void {
                     <div class="task-view__prop">
                         <dt>Эпик</dt>
                         <dd>{{ epic ?? '—' }}</dd>
+                    </div>
+                    <div class="task-view__prop">
+                        <dt>Часть задачи</dt>
+                        <dd>
+                            <button
+                                v-if="parentCard"
+                                type="button"
+                                class="task-view__parent-link"
+                                @click="emit('open', parentCard.path)"
+                            >
+                                {{ parentCard.label }}
+                            </button>
+                            <template v-else>—</template>
+                        </dd>
                     </div>
                     <div class="task-view__prop">
                         <dt>Спринт</dt>
@@ -1171,12 +1438,81 @@ function saveTask(): void {
     flex-direction: column;
 }
 
+.task-view__props-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .task-view__props .task-view__h4 {
     margin-bottom: var(--space-8);
 }
 
-.task-view__list {
+.task-view__props-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-10);
+}
+
+.task-view__field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    font: var(--text-small);
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.task-view__field-input {
+    padding: var(--space-8) var(--space-10);
+    font: var(--text-small);
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--surface);
+    border: var(--line) solid var(--border);
+    border-radius: var(--radius-8);
+}
+
+.task-view__field-input:focus {
+    border-color: var(--primary);
+    outline: none;
+}
+
+.task-view__field fieldset {
+    padding: 0;
     margin: 0;
+    border: 0;
+    max-height: var(--space-160, 10rem);
+    overflow: auto;
+}
+
+.task-view__field-check {
+    display: flex;
+    gap: var(--space-6);
+    align-items: center;
+    padding: var(--space-4) 0;
+    font: var(--text-small);
+    font-weight: 600;
+    color: var(--ink);
+}
+
+.task-view__field legend {
+    padding: 0;
+}
+
+.task-view__parent-link {
+    padding: 0;
+    font: var(--text-small);
+    font-weight: 700;
+    color: var(--primary);
+    text-align: right;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+}
+
+.task-view__parent-link:hover {
+    text-decoration: underline;
 }
 
 .task-view__prop {
